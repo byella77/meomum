@@ -13,5 +13,5 @@ window.meomumAccountBridge={
   refresh(){const a=document.activeElement;if(a&&a.matches?.('textarea,input')&&!a.closest('#accountPanel')){deferredAccountRefresh=true;return}load();}
 };
 document.addEventListener('focusout',()=>{if(deferredAccountRefresh){deferredAccountRefresh=false;setTimeout(()=>window.meomumAccountBridge.refresh(),0)}});
-load();document.addEventListener("visibilitychange",()=>{if(!document.hidden)renderPlant()});setInterval(renderPlant,60000);</script><script type="module" src="./account-sync.mjs"></script></html>
+load();document.addEventListener("visibilitychange",()=>{if(!document.hidden)renderPlant()});setInterval(renderPlant,60000);</script><script type="module" src="./account-sync.mjs?v=20261220-2"></script></html>
 
