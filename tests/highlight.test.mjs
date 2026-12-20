@@ -49,3 +49,18 @@ test('manual lines with no reliable verse numbers are not matched by index alone
  r.bible='다른 문장\n말씀 앞에';const b=api.verseRows(r)[0];
  assert.notEqual(a.key,b.key);
 });
+
+const guideSource=html.match(/\/\* highlight-guide:start \*\/([\s\S]*?)\/\* highlight-guide:end \*\//)[1];
+const guide=vm.runInNewContext(core+'\n'+guideSource+'\n({HIGHLIGHT_GUIDE,HIGHLIGHT_ERASER,highlightIcon,HIGHLIGHT_COLORS})',{bookNames:['미가'],shortNames:['미']});
+test('every highlight meaning retains its original stored color and accessible icon',()=>{
+ const byColor=Object.fromEntries(guide.HIGHLIGHT_GUIDE.map(item=>[item.color,item.label]));
+ assert.equal(byColor['#f5e6a5'],'하나님은 누구신가?');
+ assert.equal(byColor['#f1d4da'],'인간은 어떤 존재인가?');
+ assert.equal(byColor['#d6e8c9'],'하나님의 은혜');
+ assert.equal(byColor['#d7e3f5'],'교훈과 명령');
+ assert.equal(byColor['#e5d9f2'],'질문과 더 깊은 묵상');
+ assert.equal(new Set(guide.HIGHLIGHT_GUIDE.map(i=>i.icon)).size,5);
+ for(const item of [...guide.HIGHLIGHT_GUIDE,guide.HIGHLIGHT_ERASER])assert.match(guide.highlightIcon(item),/aria-hidden="true"/);
+ assert.match(html,/id="highlightHelpToggle"[^>]*aria-controls="highlightHelp"[^>]*aria-expanded="false"/);
+ assert.match(html,/id="highlightHelp"[^>]*hidden/);
+});
