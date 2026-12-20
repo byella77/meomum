@@ -30,6 +30,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   archive:
+    environment:
+      name: github-pages
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,7 +53,7 @@ jobs:
           BACKFILL_DAYS: ${{ inputs.backfill_days }}
         run: |
           set -euo pipefail
-          args=(--backfill-days "${BACKFILL_DAYS:-7}")
+          args=(--backfill-days "${BACKFILL_DAYS:-2}")
           if [[ -n "${ARCHIVE_DATE:-}" ]]; then args+=(--date "${ARCHIVE_DATE}"); fi
           python scripts/archive_qt.py "${args[@]}"
       - name: Commit verified metadata
