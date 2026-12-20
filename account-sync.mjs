@@ -157,7 +157,7 @@ function downloadConflicts(){
 function sessionChanged(session,event){
   const next=session?.user||null;
   if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(next?.id===user?.id){user=next;renderAccount();return}
+  if(next?.id===user?.id){user=next;if(!next)status('기기 저장 모드 · 로그인하면 계정에 동기화됩니다.');renderAccount();return}
   epoch++;clearTimeout(timer);user=next;base={};conflictBackups={};
   if(user){
     base=getJSON(baseKey(user.id),{});conflictBackups=getJSON(conflictKey(user.id),{});
@@ -165,7 +165,7 @@ function sessionChanged(session,event){
     authStatus('로그인되었습니다. 기존 기기 기록은 가져오기를 이용할 수 있습니다.');
     schedule(0);
   }else{
-    bridge.activate(null);recovery=false;status('기기 저장 모드 · 계정 로그인 필요');
+    bridge.activate(null);recovery=false;status('기기 저장 모드 · 로그인하면 계정에 동기화됩니다.');authStatus('로그아웃되었습니다. 기기 기록은 보존됩니다.');
   }
   renderAccount();
 }
