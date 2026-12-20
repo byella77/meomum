@@ -1,5 +1,11 @@
 name: Daily QT archive
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/archive_qt.py'
+      - 'tests/**'
+      - '.github/workflows/daily-qt.yml'
   schedule:
     # 00:20, 03:20, 08:00 KST (UTC cron)
     - cron: '20 15,18 * * *'
