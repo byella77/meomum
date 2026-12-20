@@ -60,6 +60,9 @@ function plantFrame(species,stage){
   const label=stage===0?'첫 씨앗':stage<3?'씨앗':stage<7?'새싹':stage<14?'어린 잎':stage<30?'풍성한 잎':'꽃이 피었어요';
   return {frame,label,src:'./assets/plant-'+frame+'.webp'};
 }
+function plantIdentity(species,count){
+  return count>0?{name:species.name,description:species.description}:{name:'이름 모를 식물',description:'꽃이 피면 식물의 이름과 특징을 알 수 있어요.'};
+}
 /* garden-core:end */
 let collectionSignature='';
 function setGardenView(view){
@@ -72,11 +75,12 @@ function closePlantDetail(){const detail=$('plantDetail');if(detail.open)detail.
 function openPlantDetail(index){
   const species=GARDEN_SPECIES[index];if(!species)return;
   const summary=gardenProgress(plantMetrics(db,iso(new Date())).total);
+  const identity=plantIdentity(species,summary.counts[index]);
   $('plantDetail').dataset.collected=String(summary.counts[index]>0);
-  $('plantDetailName').textContent=species.name;
+  $('plantDetailName').textContent=identity.name;
   $('plantDetailImage').src=plantFrame(species,30).src;
-  $('plantDetailImage').alt=species.name+'이 꽃핀 모습';
-  $('plantDetailDescription').textContent=species.description;
+  $('plantDetailImage').alt=identity.name+' · 꽃이 핀 모습';
+  $('plantDetailDescription').textContent=identity.description;
   $('plantDetailStatus').textContent=summary.counts[index]?'함께 자란 화분 '+summary.counts[index]+'개':summary.currentIndex===index?'지금 자라고 있어요':'아직 만나지 못한 식물';
   if(!$('plantDetail').open)$('plantDetail').showModal();
 }
@@ -85,9 +89,10 @@ function plantCatalogCard(species,index,summary,collection=false){
   const button=document.createElement('button');button.type='button';button.className=collection?'collection-card':'catalog-card';
   button.dataset.collected=String(count>0);button.dataset.growing=String(growing);button.style.setProperty?.('--plant-tint',species.color);
   const art=document.createElement('img');art.src=plantFrame(species,30).src;art.alt='';art.width=420;art.height=420;art.loading='lazy';art.decoding='async';
-  const name=document.createElement('strong');name.textContent=species.name;
+  const identity=plantIdentity(species,count);
+  const name=document.createElement('strong');name.textContent=identity.name;
   const status=document.createElement('small');status.textContent=count?(count>1?'함께 자란 화분 '+count+'개':'함께 자란 식물'):growing?'자라는 중':'아직 만나지 못했어요';
-  button.setAttribute('aria-label',species.name+' · '+status.textContent);
+  button.setAttribute('aria-label',identity.name+' · '+status.textContent);
   button.onclick=()=>openPlantDetail(index);
   button.append(art,name,status);return button;
 }
@@ -104,13 +109,14 @@ function renderCollection(summary){
 }
 function renderPlant(){
   const p=plantMetrics(db,iso(new Date())),summary=gardenProgress(p.total),species=GARDEN_SPECIES[summary.currentIndex],frame=plantFrame(species,summary.stage);
+  const identity=plantIdentity(species,summary.counts[summary.currentIndex]);
   $('garden').dataset.health=p.health;$('garden').dataset.stage=summary.stage;
-  $('plantState').textContent=species.name;
+  $('plantState').textContent=identity.name;
   $('plantStage').textContent=frame.label+(p.health?' · '+['','조금 목말라요','쉬어가는 중','다시 자랄 수 있어요'][p.health]:'');
   $('plantMessage').textContent=p.total?['오늘도 말씀 앞에.','다시 말씀 앞에 머물러요.','묵상하면 다시 살아나요.','한 번의 묵상으로 다시 싱싱하게!'][p.health]:'첫 묵상으로 식물을 키워 보세요.';
   $('plantCount').textContent='누적 '+p.total+'일 · 꽃피운 식물 '+summary.completed+'개';
   const art=$('plantArtwork');if(art.dataset.frame!==frame.frame){art.dataset.frame=frame.frame;art.src=frame.src}
-  art.alt=species.name+' · '+frame.label;
+  art.alt=identity.name+' · '+frame.label;
   renderCollection(summary);
 }
 function render(){renderPlant();let r=rec();$('passage').textContent=$('studyPassage').textContent=r.passage||'오늘의 본문을 등록해 주세요';$('readerSummaryRef').textContent=$('readerSheetRef').textContent=r.passage||'본문 확인';$('topic').textContent=r.topic||r.passage||'오늘의 말씀';$('readerTopic').textContent=r.topic||'';prepareBibleSheetContext();$('officialBible').href='https://www.duranno.com/qt/view/bible.asp?qtDate='+encodeURIComponent(day);let d=new Date(),n=0;if(!db[iso(d)]?.done)d.setDate(d.getDate()-1);while(db[iso(d)]?.done){n++;d.setDate(d.getDate()-1)}$('streak').textContent=n+'일';$('monthCount').textContent=Object.keys(db).filter(k=>k.startsWith(iso(new Date()).slice(0,7))&&db[k].done).length+'일';let [y,m]=day.split('-').map(Number);$('calendarTitle').textContent=`${y}년 ${m}월`;let c=$('calendar');c.replaceChildren();for(let w of ['일','월','화','수','목','금','토']){let s=document.createElement('small');s.textContent=w;c.append(s)}for(let i=0;i<new Date(y,m-1,1).getDay();i++)c.append(document.createElement('span'));for(let i=1;i<=new Date(y,m,0).getDate();i++){let k=iso(new Date(y,m-1,i)),b=document.createElement('button');b.textContent=i;b.className=(db[k]?.done?'done ':'')+(k===day?'sel':'');b.onclick=()=>{day=k;$('date').value=k;load();openReading()};c.append(b)}}function openReading(){show('study');openBibleSheet();}function show(id){for(let s of ['home','study','history','settings','gardenPage'])$(s).classList.toggle('hidden',s!==id);for(const name of ['home','study','history','gardenPage'])$('nav-'+name).setAttribute('aria-current',name===id?'page':'false');$('settingsIcon').setAttribute('aria-current',id==='settings'?'page':'false');const slot=$(id==='gardenPage'?'gardenPageSlot':'homeGardenSlot'),garden=$('garden'),stats=$('gardenStats');if(garden.parentNode!==slot)slot.append(garden,stats);render();window.scrollTo(0,0)}$('date').onchange=()=>{if($('date').value){day=$('date').value;load()}};for(let f of fields)$(f).oninput=()=>{rec()[f]=$(f).value;save();if(f==='observe'){$('questionCopyStatus').textContent='';$('copyQuestionButton').hidden=!$(f).value.trim()}};for(let f of checks)$(f).onchange=()=>{rec()[f]=$(f).checked;save()};function readOnce(){rec().reads=Math.min(3,(rec().reads||0)+1);$('reads').textContent=rec().reads;save()}function savePassage(){migrateLegacyAnnotations(rec(),verseRows(rec()));resetReaderSelection();rec().passage=$('pInput').value.trim();rec().topic=$('tInput').value.trim();save();autoBible();show('home')}function complete(){let before=plantMetrics(db,iso(new Date()));if(day>iso(new Date())){alert('미래 날짜는 완료할 수 없습니다.');return}rec().done=true;save();$('freeStatus').textContent='묵상 완료 ✓';$('status').textContent='묵상 완료 ✓';render();if(day===iso(new Date())&&before.health>0){$('status').textContent='다시 말씀 앞에. 오늘부터 또 자라나요.';show('home');$('plantMessage').textContent='다시 말씀 앞에. 오늘부터 또 자라나요.';$('garden').classList.remove('recover');void $('garden').offsetWidth;$('garden').classList.add('recover');setTimeout(()=>$('garden').classList.remove('recover'),1000)}}function note(){let r=rec();return day.slice(2).replaceAll('-','')+' ('+'일월화수목금토'[new Date(day+'T12:00:00').getDay()]+')\n'+(r.passage||'')+'\n\n'+meditationBlocks(r).map(block=>block.title+'\n'+block.body).join('\n\n')}async function copy(t){try{await navigator.clipboard.writeText(t);alert('복사했습니다.')}catch{prompt('아래 내용을 복사하세요.',t)}}function copyNote(){copy(rec().mode==='free'?day+'\n'+(rec().passage||'')+'\n\n'+(rec().freeNote||''):note())}

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const source=html.match(/\/\* garden-core:start \*\/([\s\S]*?)\/\* garden-core:end \*\//)[1];
-const api=vm.runInNewContext(source+';({GARDEN_SPECIES,plantMetrics,gardenProgress,plantFrame})');
+const api=vm.runInNewContext(source+';({GARDEN_SPECIES,plantMetrics,gardenProgress,plantFrame,plantIdentity})');
 const plain=x=>JSON.parse(JSON.stringify(x));
 test('only completed meditations count, automatic scripture archives do not grow plants',()=>{
  const records={
@@ -16,6 +16,30 @@ test('only completed meditations count, automatic scripture archives do not grow
  assert.equal(api.plantMetrics(records,'2026-12-20').total,2);
  assert.equal(api.plantMetrics(records,'2026-12-20').health,3);
  assert.equal(api.gardenProgress(api.plantMetrics(records,'2026-12-20').total).completed,0);
+});
+test('plant names and descriptions are revealed only once that species is collected',()=>{
+ for(const [index,species] of api.GARDEN_SPECIES.entries()){
+  const before=api.gardenProgress((index+1)*30-1);
+  const after=api.gardenProgress((index+1)*30);
+  const unknown=api.plantIdentity(species,before.counts[index]);
+  assert.equal(unknown.name,'이름 모를 식물');
+  assert.equal(unknown.description.includes(species.name),false);
+  assert.notEqual(unknown.description,species.description);
+  assert.equal(api.plantIdentity(species,after.counts[index]).name,species.name);
+  assert.equal(api.plantIdentity(species,after.counts[index]).description,species.description);
+ }
+ assert.equal(api.plantIdentity(api.GARDEN_SPECIES[0],api.gardenProgress(121).counts[0]).name,api.GARDEN_SPECIES[0].name);
+});
+test('garden, catalog and detail use the same hidden identity including accessibility labels',()=>{
+ const initial=html.slice(html.indexOf('function openPlantDetail('),html.indexOf('function render(){'));
+ assert.match(initial,/plantIdentity\(species,summary\.counts\[index\]\)/);
+ assert.match(initial,/plantDetailName'\)\.textContent=identity\.name/);
+ assert.match(initial,/plantDetailDescription'\)\.textContent=identity\.description/);
+ assert.match(initial,/plantDetailImage'\)\.alt=identity\.name/);
+ assert.match(initial,/name\.textContent=identity\.name/);
+ assert.match(initial,/setAttribute\('aria-label',identity\.name/);
+ assert.match(initial,/plantState'\)\.textContent=identity\.name/);
+ assert.match(initial,/art\.alt=identity\.name/);
 });
 test('every 30 unique completed days unlocks one species and next cycle begins only on next completion',()=>{
  for(const [n,idx,stage,counts] of [
