@@ -44,6 +44,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Archive and recover missing days
         id: archive
+        continue-on-error: true
         shell: bash
         env:
           ARCHIVE_DATE: ${{ inputs.date }}
@@ -54,7 +55,7 @@ jobs:
           if [[ -n "${ARCHIVE_DATE:-}" ]]; then args+=(--date "${ARCHIVE_DATE}"); fi
           python scripts/archive_qt.py "${args[@]}"
       - name: Commit verified metadata
-        if: success()
+        if: steps.archive.outcome != 'skipped'
         shell: bash
         run: |
           set -euo pipefail
@@ -74,3 +75,8 @@ jobs:
           path: .
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Report any missing archive dates
+        if: steps.archive.outcome == 'failure'
+        run: |
+          echo 'Some historical dates failed validation; successful dates were committed and deployed.' >&2
+          exit 1
