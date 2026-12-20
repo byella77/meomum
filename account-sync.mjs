@@ -27,10 +27,29 @@ function renderConflicts(){
   }
   $('conflictBackup').hidden=!Object.keys(conflictBackups).length;
 }
+function cleanDisplayName(value){
+  return typeof value==='string'?Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f]/g,'').trim()).slice(0,24).join(''):'';
+}
+function displayNameFor(account){
+  if(!account)return '';
+  const metadata=account.user_metadata||{};
+  for(const possible of [metadata.meomum_display_name,metadata.display_name,metadata.full_name,metadata.name]){const value=cleanDisplayName(possible);if(value)return value}
+  return cleanDisplayName((account.email||'').split('@')[0])||'묵상자';
+}
+function honorificName(value){return value.endsWith('님')?value:value+'님'}
+let profileFieldAccount=null,profileFieldValue='';
 function renderAccount(){
   const signed=!!user;
   const indicator=$('accountLoginState');indicator.textContent=signed?'로그인됨':client?'로그인하지 않음':'계정 연결 전';indicator.dataset.state=signed?'signed':'guest';
   $('headerAccountState').hidden=!signed;
+  const name=displayNameFor(user),honorific=signed?honorificName(name):'';
+  $('headerAccountState').textContent=signed?honorific+' · 로그인됨':'';
+  $('personalGreeting').hidden=!signed;$('guestGreeting').hidden=signed;$('greetingName').textContent=honorific;
+  const field=$('accountDisplayName');
+  if(profileFieldAccount!==user?.id){
+    profileFieldAccount=user?.id;field.value=signed?name:'';$('profileStatus').textContent='';
+  }else if(field.value===profileFieldValue){field.value=signed?name:''}
+  profileFieldValue=signed?name:'';
   $('accountForm').hidden=signed||!client;
   $('accountSession').hidden=!signed;
   $('accountEmail').textContent=user?.email||'';
@@ -222,6 +241,20 @@ $('accountId').addEventListener('input',()=>{
   toggleCustomDomain();
 });
 toggleCustomDomain();
+$('saveDisplayName').onclick=async()=>{
+  if(!client||!user)return;
+  const field=$('accountDisplayName'),button=$('saveDisplayName'),message=$('profileStatus'),name=cleanDisplayName(field.value);
+  if(!name){message.textContent='표시할 이름을 입력해 주세요.';return}
+  const uid=user.id,version=epoch;
+  button.disabled=true;message.textContent='이름 저장 중…';
+  try{
+    const {data,error}=await client.auth.updateUser({data:{meomum_display_name:name}});
+    if(error)throw error;if(uid!==user?.id||version!==epoch)return;
+    if(data?.user?.id===uid)user=data.user;
+    field.value=name;renderAccount();message.textContent='이름이 저장되었습니다.';
+  }catch{if(uid===user?.id&&version===epoch)message.textContent='이름을 저장하지 못했습니다. 다시 시도해 주세요.'}
+  finally{button.disabled=false}
+};
 $('syncNow').onclick=()=>schedule(0);
 $('importGuest').onclick=importGuest;
 $('conflictBackup').onclick=downloadConflicts;
@@ -251,5 +284,5 @@ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(accountConfig.url)||!accountConf
     const {data,error}=await client.auth.getSession();if(error)throw error;
     sessionChanged(data.session,'INITIAL_SESSION');
     renderAccount();
-  }catch{const indicator=$('accountLoginState');indicator.textContent='로그인 상태 확인 실패';indicator.dataset.state='error';$('headerAccountState').hidden=true;status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
+  }catch{const indicator=$('accountLoginState');indicator.textContent='로그인 상태 확인 실패';indicator.dataset.state='error';$('headerAccountState').hidden=true;$('personalGreeting').hidden=true;$('guestGreeting').hidden=false;$('greetingName').textContent='';status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
 }
