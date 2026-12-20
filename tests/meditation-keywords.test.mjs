@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const core=html.match(/\/\* highlight-core:start \*\/([\s\S]*?)\/\* highlight-core:end \*\//)[1];
 const keywords=html.match(/\/\* meditation-keywords:start \*\/([\s\S]*?)\/\* meditation-keywords:end \*\//)[1];
-const api=vm.runInNewContext(core+'\n'+keywords+'\n({verseRows,setAnnotationColor,manualKeywordCards,suggestPassageKeywords,appendKeyword,keywordIsLong,meditationBlocks,KEYWORD_TARGET})',{bookNames:['미가','요한복음'],shortNames:['미','요']});
+const api=vm.runInNewContext(core+'\n'+keywords+'\n({verseRows,setAnnotationColor,manualKeywordCards,suggestPassageKeywords,appendKeyword,keywordIsLong,meditationBlocks,KEYWORD_TARGET,suggestQuestions,keywordAllows,keywordReason,buildQuestionCopy})',{bookNames:['미가','요한복음'],shortNames:['미','요']});
 const plain=x=>JSON.parse(JSON.stringify(x));
 test('manual partial highlights extract only the exact highlighted expression and use the correct field',()=>{
   const r={passage:'미가 3:1~2',bible:'1 정의를 행하라\n2 마음에 악을 품었다'};
@@ -55,9 +55,43 @@ test('human notes are optional and included in final meditation without changing
   assert.equal(updated.at(-1).body,'적용');
 });
 test('direct selection is the default; optional lightbulb exists in all meditation modes',()=>{
-  assert.match(html,/keywordSuggestionsOpen=false/);
+  assert.match(html,/keywordSuggestionsOpen=new Set\(\)/);
   assert.match(html,/id="keywordBulb"[^>]*aria-pressed="false"/);
   assert.match(html,/id="observeBulb"[^>]*aria-pressed="false"/);
   assert.match(html,/id="freeBulb"[^>]*aria-pressed="false"/);
   assert.match(html,/id="human"/);
+});
+
+test('questions are complete, anchored to actual passage text and remain optional',()=>{
+  const rows=api.verseRows({passage:'미가 3:1~5',bible:'1 정의를 알라\n2 악을 행한다\n3 여호와의 영이 임한다\n4 여호와께서 응답하지 아니하신다\n5 선지자에 관한 말씀'});
+  const questions=plain(api.suggestQuestions(rows));
+  assert.equal(questions.length,5);
+  assert.ok(questions.every(c=>c.isQuestion&&c.text.endsWith('?')&&c.reason&&rows[c.index].text.includes(c.evidence)));
+  assert.ok(questions.some(c=>c.rowKey==='미:3:1'&&c.text.includes('정의')));
+  assert.ok(questions.some(c=>c.rowKey==='미:3:4'&&c.text.includes('이유')));
+  assert.equal(api.suggestQuestions([]).length,0);
+  assert.ok(api.suggestQuestions([{text:'낯선 문장',key:'test',hash:'x'}]).every(c=>c.text.endsWith('?')));
+});
+test('field-specific suggestions support prayer, action, reflection without inventing personal notes',()=>{
+  const god={kind:'suggestion',color:'#f5e6a5',text:'하나님의 영',evidence:'여호와의 영'};
+  const human={kind:'suggestion',color:'#f1d4da',text:'불의',evidence:'불의'};
+  assert.ok(api.keywordAllows('response',god));
+  assert.ok(!api.keywordAllows('response',human));
+  assert.ok(api.keywordAllows('apply',human)&&api.keywordAllows('reflection',human));
+  assert.ok(!api.keywordAllows('observe',god));
+  assert.match(api.keywordReason('response',god),/여호와의 영.*기도|여호와의 영.*간구/);
+  assert.match(api.keywordReason('apply',human),/구체적인 행동/);
+  for(const id of ['humanBulb','lessonBulb','responseBulb','applyBulb','reflectionBulb'])assert.match(html,new RegExp('id="'+id+'"[^>]*aria-pressed="false"'));
+});
+test('question copy contains only passage and selected or written question; long questions append intact',()=>{
+  const long='이 본문이 처음 전달된 역사적 상황과 수신자들은 어떤 관계가 있었으며, 그들에게 어떠한 메시지가 전해졌나요?';
+  assert.equal(api.buildQuestionCopy('미가 3:1~12','  '+long+'  '),'미가 3:1~12\n\n'+long);
+  assert.equal(api.buildQuestionCopy('미가 3:1~12','  '),'');
+  assert.equal(api.appendKeyword('기존 기록',long,300).text,'기존 기록\n'+long);
+  assert.equal(api.appendKeyword(long,long,300).added,false);
+});
+test('manual highlights display the full selected span, and card click opens detail before writing',()=>{
+  assert.match(html,/label.textContent=card.text;/);
+  assert.match(html,/button.onclick=\(\)=>openKeywordDetail\(target,card\)/);
+  assert.match(html,/keywordDetailVerse'\).textContent=row.text/);
 });
