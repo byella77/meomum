@@ -1,30 +1,70 @@
 name: Daily QT archive
 on:
   schedule:
-    - cron: '20 15,18,23 * * *'
+    # 00:20, 03:20, 08:00 KST (UTC cron)
+    - cron: '20 15,18 * * *'
+    - cron: '0 23 * * *'
   workflow_dispatch:
+    inputs:
+      date:
+        description: 'Optional KST archive end date (YYYY-MM-DD)'
+        required: false
+        type: string
+      backfill_days:
+        description: 'Days to check, 1..31 (existing valid dates are skipped)'
+        required: false
+        default: '7'
+        type: string
 permissions:
   contents: write
   pages: write
   id-token: write
 concurrency:
-  group: daily-qt
+  group: meomum-daily-qt
   cancel-in-progress: false
 jobs:
   archive:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/archive_qt.py
-      - run: |
-          git config user.name "meomum archive"
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate parser (offline tests)
+        run: python -m unittest discover -s tests -v
+      - name: Archive and recover missing days
+        id: archive
+        shell: bash
+        env:
+          ARCHIVE_DATE: ${{ inputs.date }}
+          BACKFILL_DAYS: ${{ inputs.backfill_days }}
+        run: |
+          set -euo pipefail
+          args=(--backfill-days "${BACKFILL_DAYS:-7}")
+          if [[ -n "${ARCHIVE_DATE:-}" ]]; then args+=(--date "${ARCHIVE_DATE}"); fi
+          python scripts/archive_qt.py "${args[@]}"
+      - name: Commit verified metadata
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add daily/
           if ! git diff --cached --quiet; then
-            git commit -m "Archive daily QT metadata"
-            git push
+            git commit -m "Archive verified QT references"
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi
+      # Publishing via Actions is needed because bot commits may not trigger
+      # the default Pages branch-build workflow.
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
       - uses: actions/deploy-pages@v4
+        id: deployment
