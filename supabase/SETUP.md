@@ -9,14 +9,13 @@ key, database password, client secret or private user data belongs in Git.
 2. In Auth URL configuration, set the Site URL and allowed callback to
    `https://byella77.github.io/meomum/`. Enable email/password and email
    confirmation. Configure production email delivery if required.
-3. For Google sign-in, create the web OAuth client at Google Auth Platform,
-   use `https://byella77.github.io` as the authorized origin and the specific
-   Supabase provider callback as redirect URI. Enter the client ID and secret
-   only in Supabase Auth provider settings. Do not include them in source.
+3. Keep email/password as the only authentication provider. The app offers
+   @naver.com by default, common alternative domains, or manual entry.
+   Users can paste full email addresses, too.
 4. Populate the public configuration file with only the project URL and
-   publishable key; set `googleEnabled` only after the provider is configured.
+   publishable key; no OAuth provider credentials are needed.
 5. Test registration, verification, sign-in, sign-out, password recovery,
-   Google, and data sync on separate browser profiles. Test that account B
+   and data sync on separate browser profiles. Test that account B
    cannot read/modify account A's rows even with a direct Data API request.
 6. Verify imported guest records remain stored in the original `meomum-v1`
    key and are copied only after explicit import. Verify offline editing,

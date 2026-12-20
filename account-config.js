@@ -2,6 +2,5 @@
 // Do not put a secret key, service-role key, or OAuth secret in this file.
 export const accountConfig = Object.freeze({
   url: "",
-  publishableKey: "",
-  googleEnabled: false
+  publishableKey: ""
 });

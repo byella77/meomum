@@ -1,5 +1,6 @@
 import {accountConfig} from './account-config.js';
 import {syncable, syncPayload, mergeRecord, mergePreservingBible, equal} from './sync-core.mjs';
+import {composeEmail, splitEmail, EMAIL_DOMAINS} from './email-input.mjs';
 
 const $=id=>document.getElementById(id);
 const bridge=window.meomumAccountBridge;
@@ -30,8 +31,6 @@ function renderAccount(){
   $('accountForm').hidden=signed||!client;
   $('accountSession').hidden=!signed;
   $('accountEmail').textContent=user?.email||'';
-  $('accountGoogle').disabled=!accountConfig.googleEnabled;
-  $('accountGoogle').textContent=accountConfig.googleEnabled?'Google로 로그인':'Google 로그인 · 설정 대기';
   $('importGuest').hidden=!signed||!Object.values(syncable(bridge.guest())).some(r=>Object.keys(r).some(k=>!['passage','topic'].includes(k)));
   $('accountRecovery').hidden=!recovery;
   if(signed)renderConflicts();
@@ -171,14 +170,15 @@ function sessionChanged(session,event){
   renderAccount();
 }
 async function authAction(kind){
-  const email=$('accountId').value.trim(), password=$('accountPassword').value;
+  const email=composeEmail($('accountId').value,$('accountDomain').value,$('accountCustomDomain').value), password=$('accountPassword').value;
   if(!client)return;
   try{
+    if(!email){authStatus('올바른 이메일 아이디와 주소를 입력해 주세요.');return}
+    if(kind!=='reset'&&password.length<8){authStatus('비밀번호는 8자 이상으로 입력해 주세요.');return}
     $('accountPassword').value='';
     const redirectTo=location.origin+location.pathname;
     let res;
-    if(kind==='google'){res=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo}})}
-    else if(kind==='reset'){if(!email)throw Error('email required');res=await client.auth.resetPasswordForEmail(email,{redirectTo})}
+    if(kind==='reset'){if(!email)throw Error('email required');res=await client.auth.resetPasswordForEmail(email,{redirectTo})}
     else if(kind==='signup'){if(password.length<8)throw Error('password length');res=await client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}})}
     else {res=await client.auth.signInWithPassword({email,password})}
     if(res.error)throw res.error;
@@ -188,7 +188,23 @@ async function authAction(kind){
 $('accountForm').addEventListener('submit',e=>{e.preventDefault();authAction('signin')});
 $('accountSignup').onclick=()=>authAction('signup');
 $('accountReset').onclick=()=>authAction('reset');
-$('accountGoogle').onclick=()=>authAction('google');
+function toggleCustomDomain(){
+  const custom=$('accountDomain').value==='custom';
+  $('accountCustomDomain').hidden=!custom;
+  $('accountCustomDomain').disabled=!custom;
+  $('accountCustomDomain').required=custom;
+}
+$('accountDomain').onchange=toggleCustomDomain;
+$('accountId').addEventListener('input',()=>{
+  const parsed=splitEmail($('accountId').value);
+  if(!parsed)return;
+  $('accountId').value=parsed.local;
+  const known=EMAIL_DOMAINS.includes(parsed.domain);
+  $('accountDomain').value=known?parsed.domain:'custom';
+  if(!known)$('accountCustomDomain').value=parsed.domain;
+  toggleCustomDomain();
+});
+toggleCustomDomain();
 $('syncNow').onclick=()=>schedule(0);
 $('importGuest').onclick=importGuest;
 $('conflictBackup').onclick=downloadConflicts;
