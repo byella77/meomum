@@ -1,6 +1,7 @@
 import {accountConfig} from './account-config.js';
 import {syncable, syncPayload, mergeRecord, mergePreservingBible, equal} from './sync-core.mjs';
 import {composeEmail, splitEmail, EMAIL_DOMAINS} from './email-input.mjs';
+import {authPending, authSuccess, authFailure} from './auth-feedback.mjs';
 
 const $=id=>document.getElementById(id);
 const bridge=window.meomumAccountBridge;
@@ -11,7 +12,7 @@ const conflictKey=uid=>'meomum-sync-conflicts-v1:'+uid;
 const getJSON=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}};
 function persist(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
 function status(message){$('syncStatus').textContent=message}
-function authStatus(message){$('authStatus').textContent=message}
+function authStatus(message,state='notice'){const el=$('authStatus');el.textContent=message;el.dataset.state=state;}
 function pendingConflicts(){return Object.entries(conflictBackups).filter(([,c])=>!c.resolved)}
 function renderConflicts(){
   const list=$('syncConflicts');list.replaceChildren();
@@ -162,31 +163,45 @@ function sessionChanged(session,event){
   if(user){
     base=getJSON(baseKey(user.id),{});conflictBackups=getJSON(conflictKey(user.id),{});
     bridge.activate(user.id);status('계정 연결 · 기록 불러오는 중…');
-    authStatus('로그인되었습니다. 기존 기기 기록은 가져오기를 이용할 수 있습니다.');
+    authStatus('로그인되었습니다. 기존 기기 기록은 가져오기를 이용할 수 있습니다.','success');
     schedule(0);
   }else{
     bridge.activate(null);recovery=false;status('기기 저장 모드 · 로그인하면 계정에 동기화됩니다.');authStatus('로그아웃되었습니다. 기기 기록은 보존됩니다.');
   }
   renderAccount();
 }
+let authBusy=false;
 async function authAction(kind){
-  const email=composeEmail($('accountId').value,$('accountDomain').value,$('accountCustomDomain').value), password=$('accountPassword').value;
-  if(!client)return;
+  if(authBusy)return;
+  if(!client){authStatus('계정 서버에 연결하지 못했습니다. 잠시 후 새로고침해 주세요.','error');return}
+  const email=composeEmail($('accountId').value,$('accountDomain').value,$('accountCustomDomain').value),password=$('accountPassword').value;
+  if(!email){authStatus('올바른 이메일 아이디와 주소를 입력해 주세요.','error');return}
+  if((kind==='signup'||kind==='signin')&&password.length<8){authStatus('비밀번호는 8자 이상으로 입력해 주세요.','error');return}
+  authBusy=true;
+  const buttons=[...$('accountForm').querySelectorAll('button')];
+  buttons.forEach(button=>button.disabled=true);
+  $('accountForm').setAttribute('aria-busy','true');
+  authStatus(authPending(kind),'pending');
   try{
-    if(!email){authStatus('올바른 이메일 아이디와 주소를 입력해 주세요.');return}
-    if(kind!=='reset'&&password.length<8){authStatus('비밀번호는 8자 이상으로 입력해 주세요.');return}
-    $('accountPassword').value='';
     const redirectTo=location.origin+location.pathname;
     let res;
-    if(kind==='reset'){if(!email)throw Error('email required');res=await client.auth.resetPasswordForEmail(email,{redirectTo})}
-    else if(kind==='signup'){if(password.length<8)throw Error('password length');res=await client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}})}
-    else {res=await client.auth.signInWithPassword({email,password})}
+    if(kind==='reset')res=await client.auth.resetPasswordForEmail(email,{redirectTo});
+    else if(kind==='resend')res=await client.auth.resend({type:'signup',email,options:{emailRedirectTo:redirectTo}});
+    else if(kind==='signup')res=await client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}});
+    else res=await client.auth.signInWithPassword({email,password});
     if(res.error)throw res.error;
-    authStatus(kind==='signup'&&!res.data.session?'가입 확인 메일을 확인해 주세요.':kind==='reset'?'비밀번호 재설정 메일을 확인해 주세요.':'로그인 확인 중…');
-  }catch(err){authStatus(err.message==='password length'?'비밀번호는 8자 이상으로 입력해 주세요.':err.message==='email required'?'이메일을 입력해 주세요.':'인증하지 못했습니다. 이메일·비밀번호 또는 계정 설정을 확인해 주세요.')}
+    if(kind==='signup'||kind==='signin')$('accountPassword').value='';
+    const feedback=authSuccess(kind,res.data,email);
+    authStatus(feedback.text,feedback.state);
+  }catch(err){authStatus(authFailure(err,kind),'error')}
+  finally{
+    authBusy=false;buttons.forEach(button=>button.disabled=false);
+    $('accountForm').removeAttribute('aria-busy');
+  }
 }
 $('accountForm').addEventListener('submit',e=>{e.preventDefault();authAction('signin')});
 $('accountSignup').onclick=()=>authAction('signup');
+$('accountResend').onclick=()=>authAction('resend');
 $('accountReset').onclick=()=>authAction('reset');
 function toggleCustomDomain(){
   const custom=$('accountDomain').value==='custom';
@@ -234,5 +249,5 @@ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(accountConfig.url)||!accountConf
     const {data,error}=await client.auth.getSession();if(error)throw error;
     sessionChanged(data.session,'INITIAL_SESSION');
     renderAccount();
-  }catch{status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.')}
+  }catch{status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
 }
