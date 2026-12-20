@@ -1,6 +1,5 @@
-// Set only the public project URL and publishable key after provisioning.
-// Do not put a secret key, service-role key, or OAuth secret in this file.
+// Public browser configuration only. Never add a service-role key or secret.
 export const accountConfig = Object.freeze({
-  url: "",
-  publishableKey: ""
+  url: "https://keskfvaqyztphebakctu.supabase.co",
+  publishableKey: "sb_publishable_UcSdRKnag5ddmIwSxeEKNA_U0k0gu3R"
 });
