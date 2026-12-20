@@ -14,7 +14,7 @@ export function validDate(s) {
 // Public scripture is fetched separately and is not replicated into the online account.
 export function syncPayload(record) {
   const r=clone(record)||{};
-  if(r.bibleVersion==='개역개정' && r.bibleRef){delete r.bible;delete r.bibleRef;delete r.bibleVersion;}
+  if(r.bibleVersion==='개역개정' && r.bibleRef){delete r.bible;delete r.bibleRef;delete r.bibleVersion;delete r.bibleMissing;}
   return r;
 }
 export function syncable(db) {
@@ -45,7 +45,7 @@ export function mergeRecord(base,local,remote) {
 export function mergePreservingBible(local,cloud) {
   const actual=clone(cloud)||{};
   if(local?.bibleVersion==='개역개정'&&local?.bibleRef && local.passage===actual.passage && !actual.bible){
-    for(const k of ['bible','bibleRef','bibleVersion']) actual[k]=local[k];
+    for(const k of ['bible','bibleRef','bibleVersion','bibleMissing']) if(local[k]!==undefined)actual[k]=local[k];
   }
   return actual;
 }

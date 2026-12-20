@@ -29,6 +29,8 @@ function renderConflicts(){
 }
 function renderAccount(){
   const signed=!!user;
+  const indicator=$('accountLoginState');indicator.textContent=signed?'로그인됨':client?'로그인하지 않음':'계정 연결 전';indicator.dataset.state=signed?'signed':'guest';
+  $('headerAccountState').hidden=!signed;
   $('accountForm').hidden=signed||!client;
   $('accountSession').hidden=!signed;
   $('accountEmail').textContent=user?.email||'';
@@ -249,5 +251,5 @@ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(accountConfig.url)||!accountConf
     const {data,error}=await client.auth.getSession();if(error)throw error;
     sessionChanged(data.session,'INITIAL_SESSION');
     renderAccount();
-  }catch{status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
+  }catch{const indicator=$('accountLoginState');indicator.textContent='로그인 상태 확인 실패';indicator.dataset.state='error';$('headerAccountState').hidden=true;status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
 }
