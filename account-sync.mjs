@@ -1,0 +1,222 @@
+import {accountConfig} from './account-config.js';
+import {syncable, syncPayload, mergeRecord, mergePreservingBible, equal} from './sync-core.mjs';
+
+const $=id=>document.getElementById(id);
+const bridge=window.meomumAccountBridge;
+let client=null,user=null,epoch=0,timer=null,running=false,again=false,applying=false,recovery=false;
+let base={},conflictBackups={};
+const baseKey=uid=>'meomum-sync-base-v1:'+uid;
+const conflictKey=uid=>'meomum-sync-conflicts-v1:'+uid;
+const getJSON=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}};
+function persist(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
+function status(message){$('syncStatus').textContent=message}
+function authStatus(message){$('authStatus').textContent=message}
+function pendingConflicts(){return Object.entries(conflictBackups).filter(([,c])=>!c.resolved)}
+function renderConflicts(){
+  const list=$('syncConflicts');list.replaceChildren();
+  for(const [day,c] of pendingConflicts()){
+    const item=document.createElement('div'), heading=document.createElement('p');
+    heading.textContent=day+(c.kind==='import'?' · 기존 기기 기록과 충돌':' · 두 기기에서 동시에 수정됨');item.append(heading);
+    for(const [label,choice] of [['이 기기 기록 유지','local'],[c.kind==='import'?'가져온 기록 유지':'서버 기록 유지','remote']]){
+      const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;
+      button.onclick=()=>resolveConflict(day,choice);item.append(button);
+    }
+    list.append(item);
+  }
+  $('conflictBackup').hidden=!Object.keys(conflictBackups).length;
+}
+function renderAccount(){
+  const signed=!!user;
+  $('accountForm').hidden=signed||!client;
+  $('accountSession').hidden=!signed;
+  $('accountEmail').textContent=user?.email||'';
+  $('accountGoogle').disabled=!accountConfig.googleEnabled;
+  $('accountGoogle').textContent=accountConfig.googleEnabled?'Google로 로그인':'Google 로그인 · 설정 대기';
+  $('importGuest').hidden=!signed||!Object.values(syncable(bridge.guest())).some(r=>Object.keys(r).some(k=>!['passage','topic'].includes(k)));
+  $('accountRecovery').hidden=!recovery;
+  if(signed)renderConflicts();
+}
+function keepConflict(day,baseValue,local,remote,revision,kind="sync"){
+  const merged=mergeRecord(baseValue,local,remote);
+  if(!merged.conflicts.length)return true;
+  const existing=conflictBackups[day];
+  const snapshot={base:baseValue,local,remote,revision,kind,conflicts:merged.conflicts,at:new Date().toISOString(),resolved:false};
+  if(existing && !existing.resolved && existing.kind===kind && equal(existing.local,local)&&equal(existing.remote,remote))return true;
+  const next={...conflictBackups,[day]:snapshot};
+  if(existing)next[day+':'+existing.at]={...existing,resolved:true};
+  if(!persist(conflictKey(user.id),next))return false;
+  conflictBackups=next;renderConflicts();return true;
+}
+function updateBase(day,value){const next={...base,[day]:value};if(!persist(baseKey(user.id),next))return false;base=next;return true}
+function schedule(ms=700){
+  if(!client||!user||applying)return;
+  clearTimeout(timer);timer=setTimeout(()=>syncNow(),ms);
+}
+window.meomumSyncChanged=()=>schedule();
+function applyDay(day,cloud){
+  applying=true;
+  try{bridge.setRecord(day,mergePreservingBible(bridge.current()[day],cloud))}
+  finally{applying=false}
+}
+function sameSession(id,run){return user?.id===id&&epoch===run}
+async function getRows(uid){
+  const all=[];for(let offset=0;;offset+=100){
+    const {data,error}=await client.from('meomum_records').select('day,payload,revision').eq('user_id',uid).order('day').range(offset,offset+99);
+    if(error)throw error;all.push(...data);if(data.length<100)return all;
+  }
+}
+async function syncNow(){
+  if(!client||!user)return;
+  if(running){again=true;return}
+  if(!navigator.onLine){status('오프라인 · 이 기기에 저장됨');return}
+  running=true;again=false;const id=user.id,run=epoch;status('동기화 중…');
+  try{
+    const rows=await getRows(id);if(!sameSession(id,run))return;
+    const remoteByDay=Object.fromEntries(rows.map(r=>[r.day,r]));
+    const days=new Set([...Object.keys(syncable(bridge.current())),...Object.keys(remoteByDay)]);
+    let changed=false;
+    for(const day of [...days].sort()){
+      if(!sameSession(id,run))return;
+      if(conflictBackups[day]?.kind==='import'&&!conflictBackups[day].resolved)continue;
+      const remote=remoteByDay[day],current=bridge.current()[day],local=current?syncPayload(current):undefined;
+      const server=remote?.payload||{},prior=base[day]||{};
+      // A missing local record is restored, never interpreted as a deletion.
+      if(!local){if(remote){if(!updateBase(day,server))throw Error('local storage unavailable');applyDay(day,server);changed=true}continue}
+      if(!remote&&!Object.keys(local).length)continue;
+      const merge=remote?mergeRecord(prior,local,server):{record:local,conflicts:[]};
+      if(merge.conflicts.length){
+        if(!keepConflict(day,prior,local,server,remote?.revision))throw Error('conflict backup storage unavailable');
+        continue;
+      }
+      let saved=server;
+      if(!remote||!equal(merge.record,server)){
+        let result;
+        if(remote){
+          result=await client.from('meomum_records').update({payload:merge.record}).eq('user_id',id).eq('day',day).eq('revision',remote.revision).select('payload,revision');
+          if(!sameSession(id,run))return;
+          if(result.error)throw result.error;
+          if(result.data.length!==1){again=true;continue}
+        }else{
+          result=await client.from('meomum_records').insert({user_id:id,day,payload:merge.record}).select('payload,revision');
+          if(!sameSession(id,run))return;
+          if(result.error?.code==='23505'){again=true;continue}
+          if(result.error)throw result.error;
+          if(result.data.length!==1)throw Error('insert was not acknowledged');
+        }
+        saved=result.data[0].payload;
+      }
+      // Preserve edits made while the network request was in flight.
+      const latest=syncPayload(bridge.current()[day]||{});
+      const after=mergeRecord(local,latest,saved);
+      if(!updateBase(day,saved))throw Error('local storage unavailable');
+      if(after.conflicts.length){
+        if(!keepConflict(day,local,latest,saved,remote?.revision))throw Error('conflict backup storage unavailable');
+        continue;
+      }
+      if(!equal(latest,after.record)){applyDay(day,after.record);changed=true}
+      if(!equal(after.record,saved))again=true;
+    }
+    if(!sameSession(id,run))return;
+    if(changed){bridge.refresh();} 
+    if(pendingConflicts().length)status('기록 충돌 '+pendingConflicts().length+'건 · 두 버전 보존됨');
+    else status('동기화 완료 · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+    renderConflicts();
+  }catch(e){if(sameSession(id,run))status('동기화 실패 · 이 기기에 저장됨. 다시 시도해 주세요.')}
+  finally{running=false;if(again&&user)schedule(1200)}
+}
+async function resolveConflict(day,choice){
+  if(!user)return;
+  const conflict=conflictBackups[day];if(!conflict||conflict.resolved)return;
+  if(!confirm(day+' 기록의 '+(choice==='local'?'이 기기':conflict.kind==='import'?'가져온':'서버')+' 버전을 우선 사용합니다. 다른 버전은 충돌 백업에 보존됩니다. 계속할까요?'))return;
+  const current=syncPayload(bridge.current()[day]||{});
+  const result=choice==='local'?mergeRecord(conflict.base,current,conflict.remote):mergeRecord(conflict.base,conflict.remote,current);
+  const next={...conflictBackups,[day]:{...conflict,resolved:true,resolution:choice}};
+  if(!persist(conflictKey(user.id),next)||(conflict.kind!=='import'&&!updateBase(day,conflict.remote))){status('충돌 백업 저장에 실패했습니다. 기존 기록을 유지합니다.');return}
+  conflictBackups=next;applyDay(day,result.record);bridge.refresh();renderConflicts();schedule(0);
+}
+function importGuest(){
+  if(!user||!confirm('이 기기에 기존 저장된 묵상 기록을 현재 계정에 가져올까요? 원래 기기 기록은 그대로 남습니다.'))return;
+  applying=true;
+  try{
+    for(const [day,r] of Object.entries(syncable(bridge.guest()))){
+      const current=syncPayload(bridge.current()[day]||{});
+      const merged=mergeRecord({},current,r);
+      if(merged.conflicts.length){
+        if(!keepConflict(day,{},current,r,null,'import')){status('가져오기 백업 저장 실패 · 기존 데이터 유지');return}
+        continue;
+      }
+      bridge.setRecord(day,mergePreservingBible(bridge.current()[day],merged.record));
+    }
+    bridge.refresh();
+  }finally{applying=false}
+  renderConflicts();schedule(0);
+}
+function downloadConflicts(){
+  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(conflictBackups,null,2)],{type:'application/json'}));
+  a.href=url;a.download='meomum-conflict-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function sessionChanged(session,event){
+  const next=session?.user||null;
+  if(event==='PASSWORD_RECOVERY')recovery=true;
+  if(next?.id===user?.id){user=next;renderAccount();return}
+  epoch++;clearTimeout(timer);user=next;base={};conflictBackups={};
+  if(user){
+    base=getJSON(baseKey(user.id),{});conflictBackups=getJSON(conflictKey(user.id),{});
+    bridge.activate(user.id);status('계정 연결 · 기록 불러오는 중…');
+    authStatus('로그인되었습니다. 기존 기기 기록은 가져오기를 이용할 수 있습니다.');
+    schedule(0);
+  }else{
+    bridge.activate(null);recovery=false;status('기기 저장 모드 · 계정 로그인 필요');
+  }
+  renderAccount();
+}
+async function authAction(kind){
+  const email=$('accountId').value.trim(), password=$('accountPassword').value;
+  if(!client)return;
+  try{
+    $('accountPassword').value='';
+    const redirectTo=location.origin+location.pathname;
+    let res;
+    if(kind==='google'){res=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo}})}
+    else if(kind==='reset'){if(!email)throw Error('email required');res=await client.auth.resetPasswordForEmail(email,{redirectTo})}
+    else if(kind==='signup'){if(password.length<8)throw Error('password length');res=await client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}})}
+    else {res=await client.auth.signInWithPassword({email,password})}
+    if(res.error)throw res.error;
+    authStatus(kind==='signup'&&!res.data.session?'가입 확인 메일을 확인해 주세요.':kind==='reset'?'비밀번호 재설정 메일을 확인해 주세요.':'로그인 확인 중…');
+  }catch(err){authStatus(err.message==='password length'?'비밀번호는 8자 이상으로 입력해 주세요.':err.message==='email required'?'이메일을 입력해 주세요.':'인증하지 못했습니다. 이메일·비밀번호 또는 계정 설정을 확인해 주세요.')}
+}
+$('accountForm').addEventListener('submit',e=>{e.preventDefault();authAction('signin')});
+$('accountSignup').onclick=()=>authAction('signup');
+$('accountReset').onclick=()=>authAction('reset');
+$('accountGoogle').onclick=()=>authAction('google');
+$('syncNow').onclick=()=>schedule(0);
+$('importGuest').onclick=importGuest;
+$('conflictBackup').onclick=downloadConflicts;
+$('accountLogout').onclick=async()=>{
+  if(!confirm('로그아웃할까요? 이 계정의 기기 저장 기록은 별도 보존되며, 로그아웃하면 기본 기기 기록으로 돌아갑니다.'))return;
+  const {error}=await client.auth.signOut({scope:'local'});
+  if(error)authStatus('로그아웃에 실패했습니다. 다시 시도해 주세요.');
+  else sessionChanged(null,'SIGNED_OUT');
+};
+$('accountRecovery').addEventListener('submit',async e=>{
+  e.preventDefault();const pw=$('accountNewPassword').value;$('accountNewPassword').value='';
+  if(pw.length<8){authStatus('비밀번호는 8자 이상으로 입력해 주세요.');return}
+  const {error}=await client.auth.updateUser({password:pw});if(error)authStatus('비밀번호 변경 실패. 다시 시도해 주세요.');
+  else{recovery=false;renderAccount();authStatus('비밀번호를 변경했습니다.')}
+});
+window.addEventListener('online',()=>schedule(0));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(0)});
+setInterval(()=>schedule(0),45000);
+if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(accountConfig.url)||!accountConfig.publishableKey){
+  $('accountSetup').hidden=false;status('동기화 미연결 · 현재 기록은 이 기기에 저장됩니다.');renderAccount();
+}else{
+  try{
+    const {createClient}=await import('./vendor/supabase.js');
+    client=createClient(accountConfig.url,accountConfig.publishableKey,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+    $('accountSetup').hidden=true;
+    client.auth.onAuthStateChange((event,session)=>setTimeout(()=>sessionChanged(session,event),0));
+    const {data,error}=await client.auth.getSession();if(error)throw error;
+    sessionChanged(data.session,'INITIAL_SESSION');
+    renderAccount();
+  }catch{status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.')}
+}

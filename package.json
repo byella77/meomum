@@ -1,0 +1,10 @@
+{
+  "name": "meomum",
+  "private": true,
+  "scripts": {
+    "build:auth": "esbuild vendor-entry.js --bundle --platform=browser --format=esm --minify --legal-comments=inline --outfile=vendor/supabase.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {"@supabase/supabase-js": "2.120.1"},
+  "devDependencies": {"esbuild": "0.28.2"}
+}
