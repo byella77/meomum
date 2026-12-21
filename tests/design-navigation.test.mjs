@@ -40,3 +40,26 @@ test('step and mode selection reflect actual guided workflow without changing st
  assert.match(html,/\$\('guidedProgress'\)\.hidden=mode==='free'/);
  for (const id of ['stepNumber','stepbar','readerSummaryRef','observe','god','human','lesson','response','apply','freeNote'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
 });
+
+test('all guided writing questions appear in order on a single screen, including legacy step 4 and 5',()=>{
+  const source=html.match(/\/\* writing-navigation:start \*\/([\s\S]*?)\/\* writing-navigation:end \*\//)[1];
+  const panes=[0,1,2,3,4,5,5].map(n=>({dataset:{step:String(n)},hidden:false}));
+  const elements=new Map();
+  const $=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:''});return elements.get(id)};
+  const record={step:5,god:'기존 하나님 기록',response:'기존 기도',lesson:'기존 교훈',apply:'기존 적용'};
+  const ctx=vm.createContext({$,document:{querySelectorAll:()=>panes},rec:()=>record,save(){},window:{scrollTo(){}}});
+  vm.runInContext('let step=0;'+source,ctx);
+  for(const legacy of [3,4,5]){
+    ctx.setStep(legacy);assert.deepEqual(panes.map(p=>p.hidden),[true,true,true,false,false,false,false]);
+    assert.equal($('writingJump').hidden,false);
+    assert.equal($('nextStep').hidden,true);
+  }
+  ctx.moveStep(-1);assert.equal(record.step,2);assert.deepEqual(panes.map(p=>p.hidden),[true,true,false,true,true,true,true]);
+  assert.equal($('writingJump').hidden,true);assert.equal($('writeNow').hidden,false);
+  ctx.moveStep(1);assert.equal(record.step,3);assert.equal(record.god,'기존 하나님 기록');assert.equal(record.lesson,'기존 교훈');
+  $('guidedPane').hidden=true;ctx.updateWritingNav();assert.equal($('writingJump').hidden,true);
+  const order=['god','response','lesson','apply'].map(id=>html.indexOf('<textarea id="'+id+'"'));
+  assert.ok(order.every((value,i)=>i===0||value>order[i-1]));
+  assert.ok(html.indexOf('<textarea id="human"')<order[0]);
+  for(const id of ['god','response','lesson','apply'])assert.ok(html.includes("onclick=\"jumpMeditation('"+id+"')\""));
+});

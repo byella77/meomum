@@ -47,12 +47,17 @@ test('keyword insertion adds only a short expression, preserves original writing
   assert.equal(api.keywordIsLong('이 문장은 매우 길어서 키워드를 직접 정해야 하는 테스트 문장입니다'),true);
   assert.equal(api.keywordIsLong('하나님의 영'),false);
 });
-test('human notes are optional and included in final meditation without changing older formats',()=>{
+test('final guided format has exactly four ordered headings and preserves observation and lesson text',()=>{
   const old={god:'하나님 발견',response:'기도',lesson:'교훈',apply:'적용'};
-  assert.equal(api.meditationBlocks(old).length,4);
-  const updated=plain(api.meditationBlocks({...old,human:'인간 발견'}));
-  assert.equal(updated.length,5);assert.equal(updated[1].body,'인간 발견');
+  const headings=['1-1. 하나님은 누구신가?','1-2. 반응','2-1. 교훈 및 깨달음','2-2. 적용'];
+  assert.deepEqual(plain(api.meditationBlocks(old)).map(x=>x.title),headings);
+  const original={...old,human:'인간 발견'};
+  const updated=plain(api.meditationBlocks(original));
+  assert.deepEqual(updated.map(x=>x.title),headings);
+  assert.equal(updated[2].body,'인간 발견\n\n교훈');
   assert.equal(updated.at(-1).body,'적용');
+  assert.equal(original.human,'인간 발견');assert.equal(original.lesson,'교훈');
+  assert.equal(api.meditationBlocks({human:'관찰 기록'})[2].body,'관찰 기록');
 });
 test('direct selection is the default; optional lightbulb exists in all meditation modes',()=>{
   assert.match(html,/keywordSuggestionsOpen=new Set\(\)/);
