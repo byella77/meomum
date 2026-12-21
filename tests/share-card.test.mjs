@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,CERTIFICATION_FORMATS,CARD_PALETTES,artworkBounds,artworkPlacement} from '../share-card.mjs';
+import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,dailyIllustrationSeed,CERTIFICATION_FORMATS,CARD_PALETTES,ARTWORK_MOTIFS,chooseArtwork,artworkBounds,artworkPlacement} from '../share-card.mjs';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('completion artwork requires explicit completion and never changes the record',()=>{
  const draft={done:false,freeNote:'나만의 기도',passage:'미가 4:1~5'};
@@ -12,7 +12,7 @@ test('completion artwork requires explicit completion and never changes the reco
 test('only date, public scripture metadata, headline, and theme reach renderer',()=>{
  const record={done:true,topic:'하나님이 친히 이루시는 평화',passage:'미가 4:1~5',freeNote:'나만의 비밀 기도, 평화',god:'PRIVATE_MARKER',photo:'SECRET_PHOTO'};
  const before=JSON.stringify(record),data=certificationData(record,'2026-12-21');
- assert.deepEqual(Object.keys(data),['headline','date','passage','topic','theme','seed','style']);
+ assert.deepEqual(Object.keys(data),['headline','date','passage','topic','theme','motif','seed','style']);
  assert.equal(data.headline,'오늘 묵상 완료!');
  assert.ok(!/PRIVATE_MARKER|SECRET_PHOTO|나만의 비밀/.test(JSON.stringify(data)));
  assert.equal(JSON.stringify(record),before);
@@ -35,7 +35,7 @@ function draw(data,format){
 }
 test('every theme draws an original 1080x1920 story and 1080x1350 feed card without images or private text',()=>{
  for(let i=0;i<6;i++){
-  const data=certificationData({done:true,topic:'말씀 제목',passage:'미가 4:1~5',freeNote:'PRIVATE'},'2026-12-21',i,false,1234);
+  const data={...certificationData({done:true,topic:'말씀 제목',passage:'미가 4:1~5',freeNote:'PRIVATE'},'2026-12-21',i,false,1234),theme:i,motif:0};
   const result=draw(data);
   assert.equal(result.width,1080);assert.equal(result.height,1920);
   const feed=draw(data,"feed");assert.equal(feed.width,1080);assert.equal(feed.height,1350);
@@ -64,7 +64,7 @@ test('both guided and free modes open the shared export chooser, and stale previ
  assert.doesNotMatch(html,/share-scenes\.webp|loadExportAtlas/);
  assert.doesNotMatch(html,/exportPastel|exportLine|라인드로잉|export-styles/);
  assert.match(html,/exportAnother'\)\.onclick=\(\)=>selectExportMode\('art',true\)/);
- assert.match(html,/if\(exportSeed===null\)exportSeed=mod\.newIllustrationSeed\(\)/);
+ assert.match(html,/if\(exportSeed===null\)exportSeed=exportArtwork\?mod\.newIllustrationSeed\(\):mod\.dailyIllustrationSeed\(date\)/);
 });
 
 test('actual alpha bounds exclude empty margins and preserve the illustration aspect ratio at exact center',()=>{
@@ -109,4 +109,42 @@ test('picture diary uses six matching paper colors and aligns all captions to co
    assert.ok(p.text.length*p.size*.86<=l.right-l.left+1);
   }
  }
+});
+
+test('literal Bible elements outrank the topic and abstract theme; regeneration preserves passage relevance',()=>{
+ const date='2026-12-21',record={done:true,passage:'미가 4:1~5',bible:'민족들이 산들의 꼭대기에 모이고 각 사람이 자기 포도나무 아래와 자기 무화과나무 아래에 앉을 것이라',topic:'사랑과 꽃의 은혜',freeNote:'PRIVATE_MARKER'};
+ const found=new Set();
+ for(let seed=0;seed<100;seed++){
+  const a=chooseArtwork(record,date,0,seed),name=ARTWORK_MOTIFS[a.theme][a.motif];
+  assert.ok(['mountains','grapes','fig'].includes(name),name);
+  found.add(name);
+  const next=chooseArtwork(record,date,0,seed,a);
+  assert.notDeepEqual(next,a);
+ }
+ assert.equal(found.size,3);
+ for(let seed=0;seed<20;seed++){const a=chooseArtwork({bible:'예배를 드리는 모양을 보며 이삭의 아들 야곱이 백향목 아래에 있었다'},date,0,seed);assert.equal(ARTWORK_MOTIFS[a.theme][a.motif],'cedar')}
+ const candle=chooseArtwork({bible:'등불을 켜서',topic:'떡과 양식'},date,0,76);
+ assert.equal(ARTWORK_MOTIFS[candle.theme][candle.motif],'candle');
+ for(const [bible,expected] of [['잃은 양을 찾고','sheep'],['물고기 두 마리','fish'],['십자가를 지고','cross'],['백향목처럼 자라리로다','cedar'],['향유를 부으니','ointment']]){const result=chooseArtwork({bible},date,0,123);assert.equal(ARTWORK_MOTIFS[result.theme][result.motif],expected)}
+ const d=certificationData(record,date,0,true,123);
+ assert.ok(!JSON.stringify(d).includes('PRIVATE_MARKER'));assert.ok(!JSON.stringify(d).includes(record.bible));
+});
+test('all 36 biblical or symbolic illustration subjects render in both ratios',()=>{
+ assert.equal(ARTWORK_MOTIFS.flat().length,36);assert.equal(new Set(ARTWORK_MOTIFS.flat()).size,36);
+ const data=certificationData({done:true,topic:'말씀 제목',passage:'미가 4:1~5'},'2026-12-21',0,true,1234);
+ for(let theme=0;theme<6;theme++)for(let motif=0;motif<ARTWORK_MOTIFS[theme].length;motif++){
+  const story=draw({...data,theme,motif},'story'),feed=draw({...data,theme,motif},'feed');
+  assert.equal(story.height,1920);assert.equal(feed.height,1350);
+  assert.ok(story.words.includes('완료!')&&feed.words.includes('완료!'));
+ }
+ assert.match(html,/if\(!isNewDrawing&&exportArtwork\)\{data.theme=exportArtwork.theme;data.motif=exportArtwork.motif\}/);
+});
+
+test('the default drawing has a different pseudo-random seed on each date, and is stable for the same date',()=>{
+ const days=Array.from({length:365},(_,i)=>new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10));
+ assert.equal(new Set(days.map(dailyIllustrationSeed)).size,days.length);
+ assert.equal(dailyIllustrationSeed('2026-12-21'),dailyIllustrationSeed('2026-12-21'));
+ assert.notEqual(dailyIllustrationSeed('2026-12-21'),dailyIllustrationSeed('2026-12-22'));
+ const a=chooseArtwork({bible:'물고기',bibleRef:'요한복음 6:1',passage:'미가 4:1~5',topic:'무화과'},'2026-12-21',0,1);
+ assert.equal(ARTWORK_MOTIFS[a.theme][a.motif],'fig');
 });
