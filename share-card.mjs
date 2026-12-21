@@ -58,11 +58,37 @@ export function chooseArtwork(record,date,offset=0,seed=0,avoid=null){
  for(const x of ranked){if(n<x.priority)return {theme:x.theme,motif:x.motif};n-=x.priority}
  return {theme:preferred,motif:0};
 }
-export function certificationData(record,date,offset=0,showTopic=true,seed=newIllustrationSeed(),avoid=null){
+// Select verbatim, numbered verses from the current passage only. Never use
+// private notes, highlights, guessed text, or an unrelated cached passage.
+export function selectKeyVerse(record){
+ const normalize=v=>String(v||'').replace(/\s/g,'').replace(/[–—～]/g,'~');
+ const ref=normalize(record?.passage),cached=normalize(record?.bibleRef);
+ if(!ref||(cached&&cached!==ref)||typeof record?.bible!=='string')return null;
+ const m=ref.match(/^(.+?)(\d+):(\d+)(?:[~-](?:(\d+):)?(\d+))?$/);
+ if(!m)return null;
+ const book=m[1],start=+m[2],end=+(m[4]||m[2]),first=+m[3],last=+(m[5]||m[3]);
+ const rows=record.bible.split(/\n/).map(line=>line.trim().match(/^(?:(\d+):)?(\d+)[.\s]+(.+)$/)).filter(Boolean).map(x=>({chapter:x[1]?+x[1]:start,verse:+x[2],text:x[3].trim()})).filter(x=>x.chapter>=start&&x.chapter<=end&&x.verse>0&&(x.chapter!==start||x.verse>=first)&&(x.chapter!==end||x.verse<=last)&&x.text);
+ if(!rows.length)return null;
+ // Human-curated passage-specific choice when available; semantic keyword scoring otherwise.
+ const curated={'미가4:1~5':'4:4','미4:1~5':'4:4'};
+ const selected=rows.find(x=>curated[ref]===x.chapter+':'+x.verse);
+ const topic=String(record.topic||''),words=topic.match(/[가-힣]{2,}/g)||[];
+ const themeScores=themes.map(t=>score(topic,t.words)),max=Math.max(...themeScores);
+ const rank=x=>{
+  const direct=words.reduce((n,w)=>n+(x.text.includes(w)?4:x.text.includes(w.slice(0,2))?1:0),0);
+  const thematic=themes.reduce((n,t,i)=>n+(themeScores[i]===max&&max>0?score(x.text,t.words)*3:0),0);
+  const pivotal=score(x.text,/하나님|여호와|주께서|주님|그리스도|예수|말씀|이르시되|아멘/gu);
+  return direct+thematic+pivotal*.5+Math.min(x.text.length,60)/100-(x.text.length>200?1:0);
+ };
+ const best=selected||rows.slice().sort((a,b)=>rank(b)-rank(a)||a.chapter-b.chapter||a.verse-b.verse)[0];
+ return {text:best.text,reference:book+' '+best.chapter+':'+best.verse};
+}
+export function certificationData(record,date,offset=0,showTopic=true,seed=dailyIllustrationSeed(date),avoid=null){
  if(record?.done!==true||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
  const publicText=v=>typeof v==='string'?v.trim().replace(/\s+/g,' ').slice(0,180):'';
- const {theme,motif}=chooseArtwork(record,date,offset,seed,avoid);
- return {headline:CARD_HEADLINE,date,passage:publicText(record.passage),topic:showTopic?publicText(record.topic):'',theme,motif,seed:seed>>>0,style:'pastel'};
+ const {theme,motif}=chooseArtwork({topic:record.topic,bible:record.bible,bibleRef:record.bibleRef,passage:record.passage},date,offset,seed,avoid);
+ const verse=selectKeyVerse(record);
+ return {headline:CARD_HEADLINE,date,passage:publicText(record.passage),topic:showTopic?publicText(record.topic):'',theme,motif,seed:seed>>>0,style:'pastel',...(verse?{verse}:{})};
 }
 const FONT='"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif';
 const PAPER='#FCFAF5',INK='#263D30',BRAND='#31563D';
@@ -76,9 +102,21 @@ export const CARD_PALETTES=Object.freeze([
  Object.freeze({background:'#F6EDD5',caption:'#796A45',rule:'#D6C7A2',grain:'#A18B53'}), // sunrise
  Object.freeze({background:'#F2E5E7',caption:'#80636A',rule:'#CDB5BE',grain:'#9A7883'})  // flowers
 ]);
+const EXTRA_PALETTES=[
+ {background:'#E1D8EB',caption:'#655477',rule:'#B6A5C6',grain:'#8C799D'},
+ {background:'#E5C6B5',caption:'#714D40',rule:'#B58C76',grain:'#9C7869'},
+ {background:'#D4DECB',caption:'#445D3B',rule:'#9CB48D',grain:'#637E5D'}
+];
+export function paletteForCard(data){
+ const subject=ARTWORK_MOTIFS[data.theme]?.[data.motif||0];
+ if(['grapes','fig','stars','ointment'].includes(subject))return EXTRA_PALETTES[0];
+ if(['jug','oil-lamp','pomegranate','desert'].includes(subject))return EXTRA_PALETTES[1];
+ if(['olive','cedar','sprout','seeds','lily'].includes(subject))return EXTRA_PALETTES[2];
+ return CARD_PALETTES[data.theme];
+}
 export const CERTIFICATION_FORMATS=Object.freeze({
- story:Object.freeze({width:1080,height:1920,left:132,right:948,headerY:274,headlineY:423,headlineSize:73,headlineLine:99,matWidth:816,matHeight:680,artWidth:650,artHeight:584,metadataY:1435,topicSize:39,refSize:32,metadataGap:26,ruleGap:33,maxMetadataY:1650}),
- feed:Object.freeze({width:1080,height:1350,left:112,right:968,headerY:112,headlineY:202,headlineSize:64,headlineLine:82,matWidth:856,matHeight:560,artWidth:650,artHeight:466,metadataY:1030,topicSize:36,refSize:28,metadataGap:22,ruleGap:27,maxMetadataY:1260})
+ story:Object.freeze({width:1080,height:1920,left:112,right:968,headerY:268,headlineY:395,headlineSize:68,artWidth:670,artHeight:565,matWidth:780,matHeight:625,metadataY:1200,topicSize:40,refSize:31,maxMetadataY:1655}),
+ feed:Object.freeze({width:1080,height:1350,left:100,right:980,headerY:95,headlineY:210,headlineSize:60,artWidth:630,artHeight:440,matWidth:730,matHeight:480,metadataY:810,topicSize:36,refSize:29,maxMetadataY:1250})
 });
 function font(ctx,size,weight){ctx.font=weight+' '+size+'px '+FONT}
 function wrap(ctx,text,width,size,weight){
@@ -148,7 +186,7 @@ export function artworkPlacement(bounds,layout){
  if(!bounds||bounds.width<=0||bounds.height<=0)throw Error('Empty illustration');
  const scale=Math.min(layout.artWidth/bounds.width,layout.artHeight/bounds.height);
  const width=bounds.width*scale,height=bounds.height*scale;
- return {x:(layout.width-width)/2,y:(layout.height-height)/2,width,height};
+ return {x:(layout.width-width)/2,y:(layout.artCenterY??layout.height/2)-height/2,width,height};
 }
 function paintArtwork(canvas,data,ctx,layout){
  const layer=canvas.ownerDocument?.createElement?.('canvas')??(typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(1280,1280):null);
@@ -161,31 +199,56 @@ function paintArtwork(canvas,data,ctx,layout){
  ctx.drawImage(layer,bounds.x,bounds.y,bounds.width,bounds.height,p.x,p.y,p.width,p.height);
  return p;
 }
-export function renderCertificationCard(canvas,data,format='story'){
+export function renderCertificationCard(canvas,data,format='story',texture=null){
  if(!data||!Number.isInteger(data.theme)||data.theme<0||data.theme>=THEMES.length)throw Error('Invalid certification data');
- const layout=CERTIFICATION_FORMATS[format];if(!layout)throw Error('Invalid certification format');
- const palette=CARD_PALETTES[data.theme];
- canvas.width=layout.width;canvas.height=layout.height;const ctx=canvas.getContext('2d');
- ctx.fillStyle=palette.background;ctx.fillRect(0,0,layout.width,layout.height);
- paperGrain(ctx,layout,data.seed,palette);
- // Editorial heading: one shared baseline for the date and the wordmark.
- label(ctx,data.date.replaceAll('-','.'),layout.left,layout.headerY,34,'500',palette.caption);
- label(ctx,'머묾.',layout.right,layout.headerY,45,'700',BRAND,'right');
- label(ctx,'오늘 묵상',layout.left,layout.headlineY,layout.headlineSize,'700',INK);
- label(ctx,'완료!',layout.left,layout.headlineY+layout.headlineLine,layout.headlineSize,'700',INK);
- const mx=(layout.width-layout.matWidth)/2,my=(layout.height-layout.matHeight)/2;
- roundedPanel(ctx,mx,my,layout.matWidth,layout.matHeight,layout.matHeight/2,PAPER);
- paintArtwork(canvas,data,ctx,layout);
- // Read the passage and the title as a single caption, with room for wrapping.
- const width=layout.right-layout.left;
- const refs=fitText(ctx,data.passage,width,layout.refSize,24,'500',2);
- const topics=fitText(ctx,data.topic,width,layout.topicSize,28,'700',2);
- let y=layout.metadataY,lastBottom=y;
- for(const t of refs.lines){label(ctx,t,layout.left,y,refs.size,'500',palette.caption);lastBottom=y+refs.size/2;y+=refs.size*1.35}
- if(refs.lines.length&&topics.lines.length)y+=layout.metadataGap;
- for(const t of topics.lines){label(ctx,t,layout.left,y,topics.size,'700',INK);lastBottom=y+topics.size/2;y+=topics.size*1.35}
- const lineY=Math.min(layout.maxMetadataY,lastBottom+layout.ruleGap);
- ctx.beginPath();ctx.moveTo(layout.left,lineY);ctx.lineTo(layout.right,lineY);ctx.strokeStyle=palette.rule;ctx.lineWidth=2;ctx.stroke();
+ const base=CERTIFICATION_FORMATS[format];if(!base)throw Error('Invalid certification format');
+ const palette=paletteForCard(data),story=format==='story',cx=base.width/2,width=base.right-base.left;
+ canvas.width=base.width;canvas.height=base.height;const ctx=canvas.getContext('2d');
+ ctx.fillStyle=palette.background;ctx.fillRect(0,0,base.width,base.height);
+ // Real raster paper texture, composited into the exported PNG. Fall back gracefully offline.
+ if(texture?.naturalWidth&&texture?.naturalHeight){
+  ctx.save();ctx.globalCompositeOperation='multiply';ctx.globalAlpha=.78;
+  const scale=Math.max(base.width/texture.naturalWidth,base.height/texture.naturalHeight);
+  const w=texture.naturalWidth*scale,h=texture.naturalHeight*scale;
+  ctx.drawImage(texture,(base.width-w)/2,(base.height-h)/2,w,h);ctx.restore();
+ }else paperGrain(ctx,base,data.seed,palette);
+ label(ctx,data.date.replaceAll('-','.'),base.left,base.headerY,34,'500',palette.caption);
+ label(ctx,'머묾.',base.right,base.headerY,45,'700',BRAND,'right');
+ label(ctx,CARD_HEADLINE,cx,base.headlineY,base.headlineSize,'700',INK,'center');
+ const refs=fitText(ctx,data.passage,width,base.refSize,23,'500',2);
+ const topics=fitText(ctx,data.topic,width,base.topicSize,26,'700',3);
+ const top=base.headlineY+base.headlineSize/2+36,bottom=base.maxMetadataY;
+ const refHeight=refs.lines.length*refs.size*1.25;
+ const topicHeight=topics.lines.length*topics.size*1.28;
+ const metadataHeight=refHeight+topicHeight+(refs.lines.length&&topics.lines.length?15:0);
+ let verseSize=story?36:32,verseLines=[],verseHeight=0;
+ if(data.verse?.text){
+  const budget=Math.floor((bottom-top)*.45);
+  for(;verseSize>=12;verseSize--){
+   verseLines=wrap(ctx,data.verse.text,width,verseSize,'500');
+   verseHeight=verseLines.length*verseSize*1.38+45;
+   if(verseHeight<=budget)break;
+  }
+ }
+ // Allocate the full text block first, then use remaining room for the art.
+ const textHeight=metadataHeight+(verseLines.length?verseHeight+52:0);
+ const artRoom=Math.max(90,bottom-top-textHeight-50);
+ const matHeight=Math.min(base.matHeight+(verseLines.length?0:80),artRoom);
+ const total=matHeight+50+textHeight;
+ const y0=top+Math.max(0,(bottom-top-total)/2);
+ const layout={...base,matHeight,artHeight:Math.min(base.artHeight,matHeight*.83),artCenterY:y0+matHeight/2};
+ const matWidth=Math.min(base.matWidth,matHeight*1.28);
+ roundedPanel(ctx,(base.width-matWidth)/2,y0,matWidth,matHeight,matHeight/2,PAPER);
+ paintArtwork(canvas,data,ctx,{...layout,artWidth:Math.min(base.artWidth,matWidth*.83)});
+ let y=y0+matHeight+50;
+ for(const t of refs.lines){label(ctx,t,cx,y+refs.size/2,refs.size,'500',palette.caption,'center');y+=refs.size*1.25}
+ if(refs.lines.length&&topics.lines.length)y+=15;
+ for(const t of topics.lines){label(ctx,t,cx,y+topics.size/2,topics.size,'700',INK,'center');y+=topics.size*1.28}
+ if(verseLines.length){
+  y+=22;ctx.beginPath();ctx.moveTo(cx-43,y);ctx.lineTo(cx+43,y);ctx.strokeStyle=palette.rule;ctx.lineWidth=2;ctx.stroke();y+=30;
+  for(const t of verseLines){label(ctx,t,cx,y+verseSize/2,verseSize,'500',INK,'center');y+=verseSize*1.38}
+  label(ctx,data.verse.reference,cx,y+25,26,'500',palette.caption,'center');
+ }
  return canvas;
 }
 

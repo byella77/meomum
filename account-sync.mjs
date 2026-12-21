@@ -185,6 +185,12 @@ function downloadConflicts(){
   const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(conflictBackups,null,2)],{type:'application/json'}));
   a.href=url;a.download='meomum-conflict-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// Keep authentication tokens inside the existing account client.
+window.meomumReminderAccount={get uid(){return user?.id||null},async call(body){
+ if(!user||!client)throw Error('Not signed in');
+ const {data,error}=await client.functions.invoke('meomum-push',{body});
+ if(error||data?.error)throw Error(data?.error||'Push server unavailable');return data;
+}};
 function sessionChanged(session,event){
   const next=session?.user||null;
   if(event==='PASSWORD_RECOVERY')recovery=true;
@@ -198,7 +204,7 @@ function sessionChanged(session,event){
   }else{
     bridge.activate(null);recovery=false;status('기기 저장 모드 · 로그인하면 계정에 동기화됩니다.');authStatus('로그아웃되었습니다. 기기 기록은 보존됩니다.');
   }
-  renderAccount();
+  renderAccount();window.dispatchEvent(new Event('meomum-account-changed'));
 }
 let authBusy=false;
 async function authAction(kind){
@@ -269,6 +275,7 @@ $('importGuest').onclick=importGuest;
 $('conflictBackup').onclick=downloadConflicts;
 $('accountLogout').onclick=async()=>{
   if(!confirm('로그아웃할까요? 이 계정의 기기 저장 기록은 별도 보존되며, 로그아웃하면 기본 기기 기록으로 돌아갑니다.'))return;
+  await window.meomumReminderBeforeLogout?.();
   const {error}=await client.auth.signOut({scope:'local'});
   if(error)authStatus('로그아웃에 실패했습니다. 다시 시도해 주세요.');
   else sessionChanged(null,'SIGNED_OUT');

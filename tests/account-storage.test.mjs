@@ -18,8 +18,9 @@ function fixture(){
  const data=new Map([['meomum-v1',JSON.stringify({[day]:{passage:'미가 3:1~12',freeNote:'기존 개인 기록',done:true}})]]);
  const localStorage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)};
  const window={scrollTo(){}};
- vm.runInNewContext(script,{document:doc,localStorage,window,fetch:async()=>({ok:false}),setInterval(){},setTimeout(){},confirm:()=>true,alert(){}});
- return {window,day,data,get};
+ const context=vm.createContext({document:doc,localStorage,window,fetch:async()=>({ok:false}),setInterval(){},setTimeout(){},clearTimeout(){},confirm:()=>true,alert(){}});
+ vm.runInContext(script,context);
+ return {window,day,data,get,context};
 }
 test('guest records remain unchanged when activating an account',()=>{
  const {window,day,data}=fixture();const b=window.meomumAccountBridge;
@@ -35,4 +36,20 @@ test('guest records remain unchanged when activating an account',()=>{
 test('explicit record writes notify the sync engine',()=>{
  const {window,day}=fixture();let called=0;window.meomumSyncChanged=()=>called++;
  window.meomumAccountBridge.setRecord(day,{freeNote:'new'});assert.equal(called,1);
+});
+
+test('meditation and evening practice persist independently without growing the garden twice',()=>{
+ const {window,day,context,get}=fixture(),bridge=window.meomumAccountBridge;
+ bridge.setRecord(day,{passage:'미가 4:1~5',apply:'말씀을 따라 살아가기',reflection:'기존 기록',acted:true});
+ vm.runInContext("finishPractice()",context);
+ assert.equal(bridge.current()[day].practiceDone,true);
+ assert.equal(bridge.current()[day].done,undefined);
+ assert.equal(bridge.current()[day].reflection,'기존 기록');
+ assert.equal(vm.runInContext('plantMetrics(db,iso(new Date())).total',context),0);
+ vm.runInContext("complete();complete()",context);
+ assert.equal(bridge.current()[day].done,true);
+ assert.equal(bridge.current()[day].practiceDone,true);
+ assert.equal(vm.runInContext('plantMetrics(db,iso(new Date())).total',context),1);
+ assert.equal(bridge.current()[day].apply,'말씀을 따라 살아가기');
+ assert.equal(get('completionDate').textContent,day.replaceAll('-','.'));
 });

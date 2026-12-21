@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,dailyIllustrationSeed,CERTIFICATION_FORMATS,CARD_PALETTES,ARTWORK_MOTIFS,chooseArtwork,artworkBounds,artworkPlacement} from '../share-card.mjs';
+import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,dailyIllustrationSeed,CERTIFICATION_FORMATS,CARD_PALETTES,ARTWORK_MOTIFS,chooseArtwork,selectKeyVerse,paletteForCard,artworkBounds,artworkPlacement} from '../share-card.mjs';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('completion artwork requires explicit completion and never changes the record',()=>{
  const draft={done:false,freeNote:'나만의 기도',passage:'미가 4:1~5'};
@@ -39,7 +39,7 @@ test('every theme draws an original 1080x1920 story and 1080x1350 feed card with
   const result=draw(data);
   assert.equal(result.width,1080);assert.equal(result.height,1920);
   const feed=draw(data,"feed");assert.equal(feed.width,1080);assert.equal(feed.height,1350);
-  assert.ok(result.words.includes('오늘 묵상')&&result.words.includes('완료!'));assert.ok(!result.words.includes('PRIVATE'));
+  assert.ok(result.words.includes('오늘 묵상 완료!'));assert.ok(!result.words.includes('PRIVATE'));
   assert.ok(!result.words.includes('오늘도 말씀 앞에 머물렀습니다.'));
  }
 });
@@ -63,8 +63,8 @@ test('both guided and free modes open the shared export chooser, and stale previ
  assert.match(html,/if\(r.mode==='free'\)blocks=\[/);
  assert.doesNotMatch(html,/share-scenes\.webp|loadExportAtlas/);
  assert.doesNotMatch(html,/exportPastel|exportLine|라인드로잉|export-styles/);
- assert.match(html,/exportAnother'\)\.onclick=\(\)=>selectExportMode\('art',true\)/);
- assert.match(html,/if\(exportSeed===null\)exportSeed=exportArtwork\?mod\.newIllustrationSeed\(\):mod\.dailyIllustrationSeed\(date\)/);
+ assert.doesNotMatch(html,/id="exportAnother"/);
+ assert.match(html,/if\(exportSeed===null\)exportSeed=mod\.dailyIllustrationSeed\(date\)/);
 });
 
 test('actual alpha bounds exclude empty margins and preserve the illustration aspect ratio at exact center',()=>{
@@ -89,25 +89,25 @@ test('the export chooser defaults to story and keeps the illustration seed on ra
  assert.match(html,/exportFormat='story';updateExportFormat\(\);selectExportMode\('art',false\)/);
 });
 
-test('picture diary uses six matching paper colors and aligns all captions to common margins',()=>{
+test('paper palettes and centered diary layout keep captions inside both formats',()=>{
  assert.equal(CARD_PALETTES.length,THEMES.length);
  assert.equal(new Set(CARD_PALETTES.map(p=>p.background)).size,THEMES.length);
- const data=certificationData({done:true,topic:'하나님이 친히 이루시는 평화',passage:'미가 4:1~5'},'2026-12-21',0,true,1234);
+ const record={done:true,topic:'하나님이 친히 이루시는 평화',passage:'미가 4:1~5',bible:'4 각 사람이 자기 포도나무 아래와 자기 무화과나무 아래에 앉을 것이라'};
+ const data=certificationData(record,'2026-12-21');
  for(const [format,l] of Object.entries(CERTIFICATION_FORMATS)){
   const result=draw(data,format);
-  const [date,brand,head,complete,passage,topic]=result.positions;
+  const [date,brand,head,passage,topic]=result.positions;
   assert.equal(date.x,l.left);assert.equal(brand.x,l.right);assert.equal(brand.align,'right');
-  assert.equal(date.y,brand.y);assert.equal(head.x,l.left);assert.equal(complete.x,l.left);
-  assert.equal(head.text+' '+complete.text,'오늘 묵상 완료!');
+  assert.equal(head.text,'오늘 묵상 완료!');assert.equal(head.x,l.width/2);
   assert.ok(head.size>topic.size&&topic.size>passage.size);
-  assert.equal(passage.x,l.left);assert.equal(topic.x,l.left);assert.ok(topic.y>passage.y);
-  assert.ok(complete.y+complete.size/2<(l.height-l.matHeight)/2);
-  assert.ok(passage.y-passage.size/2>(l.height+l.matHeight)/2);
-  const long=draw({...data,topic:'하나님의 약속과 신실하심을 기억하며 말씀을 따라 걸어가는 소망과 믿음의 삶을 묵상하고 하나님을 더욱 신뢰하며 나아감 '.repeat(2),passage:'고린도전서 13:1~13'},format);
-  for(const p of long.positions.slice(4)){
-   assert.equal(p.x,l.left);assert.ok(p.y+p.size/2<=l.maxMetadataY-l.ruleGap+3);
+  assert.ok(topic.y>passage.y&&passage.y>head.y);
+  const long=draw({...data,topic:'하나님의 약속과 신실하심을 기억하며 말씀을 따라 걸어가는 소망과 믿음의 삶을 묵상하고 하나님을 더욱 신뢰하며 나아감 '.repeat(2),passage:'고린도전서 13:1~13',verse:{text:'말씀 앞에 머물며 하나님을 신뢰하는 내용으로 구성한 긴 테스트 문장 '.repeat(8).trim(),reference:'테스트 13:1'}},format);
+  for(const p of long.positions.slice(3)){
+   assert.equal(p.x,l.width/2);assert.equal(p.align,'center');assert.ok(p.y+p.size/2<=l.maxMetadataY+2,p.text);
    assert.ok(p.text.length*p.size*.86<=l.right-l.left+1);
   }
+  const verseLines=long.words.slice(long.words.indexOf('고린도전서 13:1~13')+1,-1);
+  assert.ok(verseLines.join(' ').endsWith('테스트 문장'));
  }
 });
 
@@ -135,9 +135,9 @@ test('all 36 biblical or symbolic illustration subjects render in both ratios',(
  for(let theme=0;theme<6;theme++)for(let motif=0;motif<ARTWORK_MOTIFS[theme].length;motif++){
   const story=draw({...data,theme,motif},'story'),feed=draw({...data,theme,motif},'feed');
   assert.equal(story.height,1920);assert.equal(feed.height,1350);
-  assert.ok(story.words.includes('완료!')&&feed.words.includes('완료!'));
+  assert.ok(story.words.includes('오늘 묵상 완료!')&&feed.words.includes('오늘 묵상 완료!'));
  }
- assert.match(html,/if\(!isNewDrawing&&exportArtwork\)\{data.theme=exportArtwork.theme;data.motif=exportArtwork.motif\}/);
+ assert.match(html,/mod\.certificationData\(record,date,0,/);
 });
 
 test('the default drawing has a different pseudo-random seed on each date, and is stable for the same date',()=>{
@@ -147,4 +147,21 @@ test('the default drawing has a different pseudo-random seed on each date, and i
  assert.notEqual(dailyIllustrationSeed('2026-12-21'),dailyIllustrationSeed('2026-12-22'));
  const a=chooseArtwork({bible:'물고기',bibleRef:'요한복음 6:1',passage:'미가 4:1~5',topic:'무화과'},'2026-12-21',0,1);
  assert.equal(ARTWORK_MOTIFS[a.theme][a.motif],'fig');
+});
+
+test('auto selects a real public verse even without highlights and rejects a stale cached reference',()=>{
+ const record={done:true,passage:'미가 4:1~5',topic:'평화',bible:'1 첫 구절 테스트\n4 각 사람이 자기 포도나무 아래에 앉을 것이라\n5 마지막 구절 테스트',bibleRef:'미가4:1~5'};
+ const selected=selectKeyVerse(record);
+ assert.deepEqual(selected,{text:'각 사람이 자기 포도나무 아래에 앉을 것이라',reference:'미가 4:4'});
+ assert.equal(selectKeyVerse({...record,bibleRef:'요한복음 3:16'}),null);
+ assert.equal(selectKeyVerse({...record,bible:'번호 없는 문장'}),null);
+ assert.deepEqual(selectKeyVerse({passage:'요한복음 3:36~4:2',bible:'3:35 제외\n3:36 말씀 테스트\n4:1 예수 말씀 테스트\n4:3 제외'}),{text:'예수 말씀 테스트',reference:'요한복음 4:1'});
+ const data=certificationData(record,'2026-12-21');
+ assert.deepEqual(data,certificationData({...record,freeNote:'PRIVATE',verseAnnotations:{'1':{memo:'PRIVATE'}}},'2026-12-21'));
+ assert.deepEqual(data.verse,selected);
+ assert.ok(draw(data).words.includes(selected.reference));
+ assert.ok(draw(data).words.includes(selected.text));
+ assert.ok(fs.statSync(new URL('../assets/paper-texture.webp',import.meta.url)).size>10000);
+ assert.match(html,/img.src='.\/assets\/paper-texture.webp'/);
+ assert.notEqual(paletteForCard({theme:0,motif:0}).background,paletteForCard({theme:1,motif:0}).background);
 });
