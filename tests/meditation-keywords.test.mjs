@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const core=html.match(/\/\* highlight-core:start \*\/([\s\S]*?)\/\* highlight-core:end \*\//)[1];
 const keywords=html.match(/\/\* meditation-keywords:start \*\/([\s\S]*?)\/\* meditation-keywords:end \*\//)[1];
-const api=vm.runInNewContext(core+'\n'+keywords+'\n({verseRows,setAnnotationColor,manualKeywordCards,suggestPassageKeywords,appendKeyword,keywordIsLong,meditationBlocks,KEYWORD_TARGET,suggestQuestions,keywordAllows,keywordReason,buildQuestionCopy})',{bookNames:['미가','요한복음'],shortNames:['미','요']});
+const api=vm.runInNewContext(core+'\n'+keywords+'\n({verseRows,setAnnotationColor,manualKeywordCards,suggestPassageKeywords,appendKeyword,keywordIsLong,meditationBlocks,KEYWORD_TARGET,suggestQuestions,keywordAllows,keywordReason,buildQuestionCopy,fallbackMeditationDirection})',{bookNames:['미가','요한복음'],shortNames:['미','요']});
 const plain=x=>JSON.parse(JSON.stringify(x));
 test('manual partial highlights extract only the exact highlighted expression and use the correct field',()=>{
   const r={passage:'미가 3:1~2',bible:'1 정의를 행하라\n2 마음에 악을 품었다'};
@@ -99,4 +99,27 @@ test('manual highlights display the full selected span, and card click opens det
   assert.match(html,/label.textContent=card.text;/);
   assert.match(html,/button.onclick=\(\)=>openKeywordDetail\(target,card\)/);
   assert.match(html,/keywordDetailVerse'\).textContent=row.text/);
+});
+
+test('unprepared passages receive field-specific verse-grounded prompts, not invented interpretations',()=>{
+  const record={passage:'요한복음 3:1~2',bible:'1 한 사람이 있었다\n2 예수께 와서 말했다'};
+  const rows=api.verseRows(record);
+  const prompts=['god','response','lesson','apply','human','freeNote','reflection'].map(t=>api.fallbackMeditationDirection(t,rows));
+  assert.ok(prompts.every(p=>p.kind==='prompt'&&rows.some(r=>r.key===p.anchor)));
+  assert.equal(new Set(prompts.map(p=>p.text)).size,prompts.length);
+  assert.match(prompts[0].text,/하나님/);
+  assert.match(prompts[1].text,/기도/);
+  assert.match(prompts[2].text,/내가/);
+  assert.match(prompts[3].text,/오늘 언제, 누구에게, 무엇을/);
+  assert.equal(record.god,undefined);
+  assert.equal(api.fallbackMeditationDirection('god',[]),null);
+});
+
+test('direction card is optional, read-only and does not render automatic keyword chips',()=>{
+  const source=html.slice(html.indexOf('async function renderMeditationDirection('),html.indexOf('function toggleKeywordSuggestions('));
+  assert.match(source,/keywordSuggestionsOpen.has\(target\)&&node.isConnected/);
+  assert.match(source,/if\(directionOpen\)renderMeditationDirection/);
+  assert.match(source,/auto=open&&target==='observe'/);
+  assert.doesNotMatch(source,/추천 키워드/);
+  assert.doesNotMatch(source,/\b(?:save|addKeyword)\(/);
 });

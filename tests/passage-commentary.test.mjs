@@ -60,3 +60,28 @@ test('question answers are hidden until requested; keyword reasons retain their 
   await el('questionAnswerToggle').onclick();assert.equal(el('questionAnswerContent').hidden,true);assert.equal(calls,1);
   api({isQuestion:false},'current');assert.equal(el('questionAnswer').hidden,true);assert.equal(el('keywordDetailWhy').hidden,false);
 });
+
+test('each Micah section provides distinct passage-grounded meditation directions for each field',async()=>{
+  const {getMeditationDirection}=await import('../passage-commentary.mjs');
+  const targets=['god','response','lesson','apply','human','reflection','freeNote'];
+  for(let c=1;c<=7;c++){
+    for(const sec of getPassageCommentary('미가 '+c+':1~'+limits[c]).chapters[0].sections){
+      const results=targets.map(t=>getMeditationDirection(sec.ref,t));
+      for(const result of results){
+        assert.equal(result.ref,sec.ref);
+        assert.equal(result.anchor,'미:'+c+':'+sec.first);
+        assert.equal(result.kind,'curated');
+        assert.ok(result.text.length>45);
+      }
+      assert.equal(new Set(results.slice(0,4).map(r=>r.text)).size,4);
+    }
+  }
+  const today=targets.map(t=>getMeditationDirection('미가 4:1~5',t));
+  assert.match(today[0].text,/평화.*하나님/);
+  assert.match(today[1].text,/기도/);
+  assert.match(today[2].text,/갈등.*화해/);
+  assert.match(today[3].text,/오늘.*관계/);
+  assert.equal(getMeditationDirection('미가 4:1','god'),null,'do not imply interpretation for a partially included section');
+  assert.equal(getMeditationDirection('요한복음 3:16','god'),null);
+  assert.equal(getMeditationDirection('미가 4:1~5','invalid'),null);
+});
