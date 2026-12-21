@@ -7,7 +7,7 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const render=source.slice(source.indexOf('function cleanDisplayName('),source.indexOf('function keepConflict('));
 function fixture(){
  const dom=new Map();const $=id=>{if(!dom.has(id))dom.set(id,{hidden:false,textContent:'',dataset:{}});return dom.get(id)};
- const env=vm.createContext({$,user:null,client:{},recovery:false,renderConflicts(){},syncable:()=>({}),bridge:{guest:()=>({})}});
+ const env=vm.createContext({$,user:null,client:{},recovery:false,accountConfig:{usernameAccountsEnabled:false},accountUsername:u=>u?.app_metadata?.meomum_username||'',renderConflicts(){},syncable:()=>({}),bridge:{guest:()=>({})}});
  vm.runInContext(render,env);return {env,$};
 }
 test('sign-in indicator is independent from sync status and removed on logout',()=>{
@@ -75,4 +75,22 @@ test('account connection failures retain an accessible entry instead of hiding a
  assert.equal($('headerGuestLogin').dataset.state,'error');
  assert.equal($('headerGuestLogin').hidden,false);
  assert.match(source,/renderHeaderAccount\('error'\)/);
+});
+
+test('staged username UI preserves legacy email flow; after activation new account details show username, not alias',()=>{
+ const {env,$}=fixture();
+ env.renderAccount();
+ assert.equal($('usernameLoginPanel').hidden,true);
+ assert.equal($('accountForm').hidden,false);
+ env.accountConfig.usernameAccountsEnabled=true;env.renderAccount();
+ assert.equal($('usernameLoginPanel').hidden,false);
+ assert.equal($('accountForm').hidden,true);
+ vm.runInContext('usernameLegacy=true;renderAccount()',env);
+ assert.equal($('accountForm').hidden,false);
+ assert.equal($('accountSignup').hidden,true);
+ env.user={id:'newid',email:'opaque@accounts.meomum.invalid',app_metadata:{meomum_username:'gaeun'},user_metadata:{meomum_display_name:'가은'}};
+ env.renderAccount();
+ assert.equal($('accountEmail').textContent,'아이디: gaeun');
+ assert.equal($('usernameLoginPanel').hidden,true);
+ assert.equal($('usernameRotatePanel').hidden,false);
 });

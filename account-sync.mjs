@@ -1,4 +1,5 @@
-import {accountConfig} from './account-config.js';
+import {accountConfig} from './account-config.js?v=20261221-7';
+import {accountUsername,usernameInput,validUsernameInput,validUsernamePassword,usernameError,usernameRequest} from './username-auth-client.mjs';
 import {syncable, syncPayload, mergeRecord, mergePreservingBible, equal} from './sync-core.mjs';
 import {composeEmail, splitEmail, EMAIL_DOMAINS} from './email-input.mjs';
 import {authPending, authSuccess, authFailure} from './auth-feedback.mjs';
@@ -38,6 +39,25 @@ function displayNameFor(account){
 }
 function honorificName(value){return value.endsWith('님')?value:value+'님'}
 let profileFieldAccount=null,profileFieldValue='';
+let usernameMode='signin',usernameLegacy=false,usernameBusy=false;
+function usernameAvailable(){return accountConfig.usernameAccountsEnabled===true}
+function clearUsernameCode(){
+  $('usernameCodeValue').textContent='';
+  $('usernameCodePanel').hidden=true;
+  $('usernameCopyStatus').textContent='';
+}
+function renderUsernameMode(){
+  $('usernameNameRow').hidden=usernameMode!=='signup';
+  $('usernameCodeRow').hidden=usernameMode!=='recover';
+  $('usernameHelp').hidden=usernameMode!=='signup';
+  $('usernamePassword').autocomplete=usernameMode==='signin'?'current-password':'new-password';
+  $('usernamePasswordLabel').textContent=usernameMode==='recover'?'새 비밀번호':'비밀번호';
+  $('usernameSubmit').textContent={signin:'로그인',signup:'회원가입',recover:'비밀번호 재설정'}[usernameMode];
+  $('usernameRecoverTab').hidden=usernameMode==='recover';
+  $('usernameSigninTab').setAttribute?.('aria-pressed',String(usernameMode==='signin'));
+  $('usernameSignupTab').setAttribute?.('aria-pressed',String(usernameMode==='signup'));
+}
+
 function renderHeaderAccount(state,honorific=''){
   const signed=state==='signed',signedBadge=$('headerAccountState'),login=$('headerGuestLogin');
   signedBadge.hidden=!signed;
@@ -59,9 +79,15 @@ function renderAccount(){
     profileFieldAccount=user?.id;field.value=signed?name:'';$('profileStatus').textContent='';
   }else if(field.value===profileFieldValue){field.value=signed?name:''}
   profileFieldValue=signed?name:'';
-  $('accountForm').hidden=signed||!client;
+  const enabled=usernameAvailable(),id=accountUsername(user);
+  $('usernameLoginPanel').hidden=!enabled||signed||!client||usernameLegacy;
+  $('usernameLegacySwitch').hidden=!enabled||signed||!client;
+  $('usernameLegacySwitch').textContent=usernameLegacy?'아이디 계정으로 돌아가기':'기존 이메일 계정으로 로그인';
+  $('accountForm').hidden=signed||!client||(enabled&&!usernameLegacy);
+  $('accountSignup').hidden=enabled;
+  $('usernameRotatePanel').hidden=!enabled||!signed||!id;
   $('accountSession').hidden=!signed;
-  $('accountEmail').textContent=user?.email||'';
+  $('accountEmail').textContent=id?'아이디: '+id:user?.email||'';
   $('importGuest').hidden=!signed||!Object.values(syncable(bridge.guest())).some(r=>Object.keys(r).some(k=>!['passage','topic'].includes(k)));
   $('accountRecovery').hidden=!recovery;
   if(signed)renderConflicts();
@@ -189,6 +215,7 @@ function sessionChanged(session,event){
   const next=session?.user||null;
   if(event==='PASSWORD_RECOVERY')recovery=true;
   if(next?.id===user?.id){user=next;if(!next)status('기기 저장 모드 · 로그인하면 계정에 동기화됩니다.');renderAccount();return}
+  if(user?.id&&user.id!==next?.id)clearUsernameCode();
   epoch++;clearTimeout(timer);user=next;base={};conflictBackups={};
   if(user){
     base=getJSON(baseKey(user.id),{});conflictBackups=getJSON(conflictKey(user.id),{});
@@ -202,7 +229,7 @@ function sessionChanged(session,event){
 }
 let authBusy=false;
 async function authAction(kind){
-  if(authBusy)return;
+  if(authBusy||usernameBusy||kind==='signup'&&usernameAvailable())return;
   if(!client){authStatus('계정 서버에 연결하지 못했습니다. 잠시 후 새로고침해 주세요.','error');return}
   const email=composeEmail($('accountId').value,$('accountDomain').value,$('accountCustomDomain').value),password=$('accountPassword').value;
   if(!email){authStatus('올바른 이메일 아이디와 주소를 입력해 주세요.','error');return}
@@ -233,6 +260,63 @@ $('accountForm').addEventListener('submit',e=>{e.preventDefault();authAction('si
 $('accountSignup').onclick=()=>authAction('signup');
 $('accountResend').onclick=()=>authAction('resend');
 $('accountReset').onclick=()=>authAction('reset');
+function switchUsernameMode(mode){
+  if(usernameBusy)return;
+  usernameMode=mode;$('usernamePassword').value='';$('usernameRecoveryCode').value='';
+  authStatus('');renderUsernameMode();
+}
+$('usernameSigninTab').onclick=()=>switchUsernameMode('signin');
+$('usernameSignupTab').onclick=()=>switchUsernameMode('signup');
+$('usernameRecoverTab').onclick=()=>switchUsernameMode('recover');
+$('usernameLegacySwitch').onclick=()=>{
+  if(usernameBusy||authBusy)return;
+  usernameLegacy=!usernameLegacy;$('accountPassword').value='';$('usernamePassword').value='';$('usernameRecoveryCode').value='';
+  authStatus('');renderAccount();
+};
+function showUsernameCode(code){
+  if(typeof code!=='string'||!/^(?:[A-F0-9]{4}-){7}[A-F0-9]{4}$/.test(code))return;
+  $('usernameCodeValue').textContent=code;$('usernameCodePanel').hidden=false;$('usernameCopyStatus').textContent='';
+}
+$('usernameHideCode').onclick=()=>clearUsernameCode();
+$('usernameCopyCode').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('usernameCodeValue').textContent);$('usernameCopyStatus').textContent='복구 코드를 복사했어요.'}
+  catch{$('usernameCopyStatus').textContent='코드를 길게 눌러 직접 복사해 주세요.'}
+};
+async function submitUsername(action){
+  if(!usernameAvailable()||!client||usernameBusy||authBusy)return;
+  const rotate=action==='rotate';
+  if(rotate&&!accountUsername(user)||!rotate&&user)return;
+  const uid=user?.id,username=rotate?accountUsername(user):usernameInput($('usernameId').value);
+  const password=$(rotate?'usernameRotatePassword':'usernamePassword').value;
+  const name=$('usernameName').value.trim(),code=$('usernameRecoveryCode').value;
+  if(!validUsernameInput(username)||!validUsernamePassword(password)||action==='signup'&&!name||action==='recover'&&!code.trim()){
+    authStatus('아이디는 영문·숫자·밑줄 3~24자, 비밀번호는 8자 이상으로 입력해 주세요. 필요한 입력을 모두 확인해 주세요.','error');return;
+  }
+  usernameBusy=true;
+  const button=rotate?$('usernameRotateForm').querySelector('button[type=submit]'):$('usernameSubmit');
+  button.disabled=true;authStatus('계정 요청 처리 중…','pending');
+  try{
+    const result=await usernameRequest(accountConfig,{action,username,password,name:action==='signup'?name:undefined,code:action==='recover'?code:undefined});
+    if(rotate&&user?.id!==uid||!rotate&&user)return;
+    $(rotate?'usernameRotatePassword':'usernamePassword').value='';$('usernameRecoveryCode').value='';
+    if(result.recoveryCode)showUsernameCode(result.recoveryCode);
+    if(result.session){
+      const {data,error}=await client.auth.setSession(result.session);
+      if(error||!data.session)throw new Error('unavailable');
+      sessionChanged(data.session,'SIGNED_IN');
+      authStatus('로그인되었습니다. 기록을 동기화합니다.','success');
+    }else if(result.registered){
+      usernameMode='signin';renderUsernameMode();
+      authStatus('계정 처리가 완료되었어요. 아이디와 비밀번호로 로그인해 주세요. 복구 코드도 안전하게 저장해 주세요.','notice');
+    }else if(rotate){$('usernameRotateForm').hidden=true;authStatus('새 복구 코드를 발급했어요.','success')}
+    else throw new Error('unavailable');
+  }catch(error){authStatus(usernameError(error?.message),'error')}
+  finally{usernameBusy=false;button.disabled=false}
+}
+$('usernameForm').addEventListener('submit',e=>{e.preventDefault();submitUsername(usernameMode)});
+$('usernameRotateOpen').onclick=()=>{$('usernameRotateForm').hidden=!$('usernameRotateForm').hidden;$('usernameRotatePassword').value=''};
+$('usernameRotateForm').addEventListener('submit',e=>{e.preventDefault();submitUsername('rotate')});
+renderUsernameMode();
 function toggleCustomDomain(){
   const custom=$('accountDomain').value==='custom';
   $('accountCustomDomain').hidden=!custom;

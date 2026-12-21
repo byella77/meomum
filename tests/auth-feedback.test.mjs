@@ -37,7 +37,7 @@ function harness(auth){
   const buttons=[{disabled:false},{disabled:false},{disabled:false},{disabled:false}];
   const attrs={};const statuses=[];
   const elements={accountId:{value:'user'},accountDomain:{value:'naver.com'},accountCustomDomain:{value:''},accountPassword:{value:'password123'},accountForm:{querySelectorAll:()=>buttons,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k]}};
-  const context=vm.createContext({$:id=>elements[id],client:{auth},composeEmail,authPending,authSuccess,authFailure,authStatus:(text,state)=>statuses.push({text,state}),location:{origin:'https://byella77.github.io',pathname:'/meomum/'}});
+  const context=vm.createContext({$:id=>elements[id],client:{auth},usernameBusy:false,usernameAvailable:()=>false,composeEmail,authPending,authSuccess,authFailure,authStatus:(text,state)=>statuses.push({text,state}),location:{origin:'https://byella77.github.io',pathname:'/meomum/'}});
   vm.runInContext(action+';globalThis.run=authAction;',context);
   return {run:context.run,elements,statuses,buttons,attrs};
 }
