@@ -167,7 +167,7 @@ function publishExport(canvas,filename,generation,mode){
  canvas.toBlob(blob=>{if(!currentExport(generation))return;if(!blob){exportError(generation,'이미지를 생성하지 못했어요. 다시 시도해 주세요.');return}if(exportURL)URL.revokeObjectURL(exportURL);exportFile=new File([blob],filename,{type:'image/png'});exportURL=URL.createObjectURL(blob);$('exportPreview').dataset.mode=mode;$('exportPreview').src=exportURL;$('exportPrivacy').textContent=mode==='art'?'묵상 기록은 포함하지 않았어요. 공유 전 그림과 말씀 정보를 확인해 주세요.':'작성한 개인 묵상 내용이 포함되어 있어요. 공유 전 확인해 주세요.';$('exportLoading').hidden=true;$('exportPanel').hidden=false},'image/png')
 }
 function updateExportFormat(){for(const [id,format] of [['exportStory','story'],['exportFeed','feed']])$(id).setAttribute('aria-pressed',String(exportFormat===format))}
-function loadExportModule(){return exportModulePromise??=import('./share-card.mjs?v=20261221-4').catch(e=>{exportModulePromise=null;throw e})}
+function loadExportModule(){return exportModulePromise??=import('./share-card.mjs?v=20261221-5').catch(e=>{exportModulePromise=null;throw e})}
 async function selectExportMode(mode,reset=true){
  const generation=++exportGeneration,date=day,record=rec();
  clearExportPreview();exportMode=mode;if(reset)exportSeed=null;

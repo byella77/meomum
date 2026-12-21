@@ -23,10 +23,20 @@ export function certificationData(record,date,offset=0,showTopic=true,seed=newIl
  return {headline:CARD_HEADLINE,date,passage:publicText(record.passage),topic:showTopic?publicText(record.topic):'',theme:cardTheme(record,date,offset),seed:seed>>>0,style:'pastel'};
 }
 const FONT='"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif';
-const PAPER='#FCFBF7',INK='#31563D',SECONDARY='#647868';
+const PAPER='#FCFAF5',INK='#263D30',BRAND='#31563D';
+// A soft, theme-matched paper palette. Private notes only influence the theme,
+// never the printable text. The date, title and passage are the only metadata.
+export const CARD_PALETTES=Object.freeze([
+ Object.freeze({background:'#E5EBDF',caption:'#566A56',rule:'#B6C2B0',grain:'#657A5D'}), // olive
+ Object.freeze({background:'#E6EDF1',caption:'#516C7B',rule:'#B3C3CD',grain:'#638394'}), // candle
+ Object.freeze({background:'#F4EBE2',caption:'#806B65',rule:'#CBBAB0',grain:'#9A786D'}), // grapes
+ Object.freeze({background:'#F0E8DC',caption:'#796446',rule:'#C8B89E',grain:'#987F5D'}), // sprout
+ Object.freeze({background:'#F6EDD5',caption:'#796A45',rule:'#D6C7A2',grain:'#A18B53'}), // sunrise
+ Object.freeze({background:'#F2E5E7',caption:'#80636A',rule:'#CDB5BE',grain:'#9A7883'})  // flowers
+]);
 export const CERTIFICATION_FORMATS=Object.freeze({
- story:Object.freeze({width:1080,height:1920,brandY:286,dateY:344,headlineY:466,headlineSize:68,artWidth:740,artHeight:700,metadataY:1418,topicSize:37,metadataGap:48,refSize:29}),
- feed:Object.freeze({width:1080,height:1350,brandY:112,dateY:162,headlineY:250,headlineSize:60,artWidth:680,artHeight:570,metadataY:1044,topicSize:35,metadataGap:46,refSize:27})
+ story:Object.freeze({width:1080,height:1920,left:132,right:948,headerY:274,headlineY:423,headlineSize:73,headlineLine:99,matWidth:816,matHeight:680,artWidth:650,artHeight:584,metadataY:1435,topicSize:39,refSize:32,metadataGap:26,ruleGap:33,maxMetadataY:1650}),
+ feed:Object.freeze({width:1080,height:1350,left:112,right:968,headerY:112,headlineY:202,headlineSize:64,headlineLine:82,matWidth:856,matHeight:560,artWidth:650,artHeight:466,metadataY:1030,topicSize:36,refSize:28,metadataGap:22,ruleGap:27,maxMetadataY:1260})
 });
 function font(ctx,size,weight){ctx.font=weight+' '+size+'px '+FONT}
 function wrap(ctx,text,width,size,weight){
@@ -53,8 +63,33 @@ function fitText(ctx,text,width,preferred,minimum,weight,maxLines){
  if(out.length){let last=out.at(-1);while(last&&ctx.measureText(last+'…').width>width)last=last.slice(0,-1);out[out.length-1]=last+'…'}
  return {size:minimum,lines:out};
 }
-function center(ctx,value,y,size,weight,color){
- font(ctx,size,weight);ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(value,540,y);
+function label(ctx,value,x,y,size,weight,color,align='left'){
+ font(ctx,size,weight);ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(value,x,y);
+}
+function roundedPanel(ctx,x,y,w,h,r,color){
+ // A pill-shaped matte with a broad radius, drawn without relying on roundRect.
+ r=Math.min(r,w/2,h/2);
+ ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+ ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+ ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+ ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
+ ctx.fillStyle=color;ctx.fill();
+}
+function paperGrain(ctx,layout,seed,palette){
+ // Fine, low-contrast paper tooth; independent from the illustration's seed stream.
+ // The fixed normalized positions preserve the same character across both ratios.
+ const grain=rng(seed^0x51ed270b);
+ ctx.save();
+ const count=Math.round(layout.width*layout.height/86);
+ for(let i=0;i<count;i++){
+  const x=grain()*layout.width,y=grain()*layout.height;
+  const light=grain()<.62;
+  ctx.fillStyle=light?'#FFFFFF':palette.grain;
+  ctx.globalAlpha=light?.12+grain()*.12:.025+grain()*.055;
+  const w=.55+grain()*2.2,h=.55+grain()*1.4;
+  ctx.fillRect(x,y,w,h);
+ }
+ ctx.restore();
 }
 // Scan only alpha, so the optical placement depends on the actual illustration
 // (including its glimmers), not on the arbitrary original scene square.
@@ -87,18 +122,28 @@ function paintArtwork(canvas,data,ctx,layout){
 export function renderCertificationCard(canvas,data,format='story'){
  if(!data||!Number.isInteger(data.theme)||data.theme<0||data.theme>=THEMES.length)throw Error('Invalid certification data');
  const layout=CERTIFICATION_FORMATS[format];if(!layout)throw Error('Invalid certification format');
+ const palette=CARD_PALETTES[data.theme];
  canvas.width=layout.width;canvas.height=layout.height;const ctx=canvas.getContext('2d');
- ctx.fillStyle=PAPER;ctx.fillRect(0,0,layout.width,layout.height);
- center(ctx,'머묾.',layout.brandY,40,'800',INK);
- center(ctx,data.date.replaceAll('-','.'),layout.dateY,28,'500',SECONDARY);
- center(ctx,data.headline,layout.headlineY,layout.headlineSize,'700',INK);
+ ctx.fillStyle=palette.background;ctx.fillRect(0,0,layout.width,layout.height);
+ paperGrain(ctx,layout,data.seed,palette);
+ // Editorial heading: one shared baseline for the date and the wordmark.
+ label(ctx,data.date.replaceAll('-','.'),layout.left,layout.headerY,34,'500',palette.caption);
+ label(ctx,'머묾.',layout.right,layout.headerY,45,'700',BRAND,'right');
+ label(ctx,'오늘 묵상',layout.left,layout.headlineY,layout.headlineSize,'700',INK);
+ label(ctx,'완료!',layout.left,layout.headlineY+layout.headlineLine,layout.headlineSize,'700',INK);
+ const mx=(layout.width-layout.matWidth)/2,my=(layout.height-layout.matHeight)/2;
+ roundedPanel(ctx,mx,my,layout.matWidth,layout.matHeight,layout.matHeight/2,PAPER);
  paintArtwork(canvas,data,ctx,layout);
- const topics=fitText(ctx,data.topic,880,layout.topicSize,28,'700',2);
- const refs=fitText(ctx,data.passage,880,layout.refSize,24,'500',2);
- let y=layout.metadataY;
- for(const t of topics.lines){center(ctx,t,y,topics.size,'700','#263D30');y+=topics.size*1.35}
- if(topics.lines.length)y+=16;
- for(const t of refs.lines){center(ctx,t,y,refs.size,'500',SECONDARY);y+=refs.size*1.35}
+ // Read the passage and the title as a single caption, with room for wrapping.
+ const width=layout.right-layout.left;
+ const refs=fitText(ctx,data.passage,width,layout.refSize,24,'500',2);
+ const topics=fitText(ctx,data.topic,width,layout.topicSize,28,'700',2);
+ let y=layout.metadataY,lastBottom=y;
+ for(const t of refs.lines){label(ctx,t,layout.left,y,refs.size,'500',palette.caption);lastBottom=y+refs.size/2;y+=refs.size*1.35}
+ if(refs.lines.length&&topics.lines.length)y+=layout.metadataGap;
+ for(const t of topics.lines){label(ctx,t,layout.left,y,topics.size,'700',INK);lastBottom=y+topics.size/2;y+=topics.size*1.35}
+ const lineY=Math.min(layout.maxMetadataY,lastBottom+layout.ruleGap);
+ ctx.beginPath();ctx.moveTo(layout.left,lineY);ctx.lineTo(layout.right,lineY);ctx.strokeStyle=palette.rule;ctx.lineWidth=2;ctx.stroke();
  return canvas;
 }
 

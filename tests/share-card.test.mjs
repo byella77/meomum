@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,CERTIFICATION_FORMATS,artworkBounds,artworkPlacement} from '../share-card.mjs';
+import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,CERTIFICATION_FORMATS,CARD_PALETTES,artworkBounds,artworkPlacement} from '../share-card.mjs';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('completion artwork requires explicit completion and never changes the record',()=>{
  const draft={done:false,freeNote:'나만의 기도',passage:'미가 4:1~5'};
@@ -28,10 +28,10 @@ test('local theme selection reacts to reflection, falls back to scripture and al
 const fakePixels=new Uint8ClampedArray(1280*1280*4);
 for(let y=300;y<800;y++)for(let x=250;x<750;x++)fakePixels[(y*1280+x)*4+3]=255;
 function draw(data,format){
- const words=[];let digest=2166136261;const add=(...v)=>{for(const ch of v.join('|')){digest^=ch.charCodeAt(0);digest=Math.imul(digest,16777619)}};
- const ctx=new Proxy({fillText(t,x,y){words.push(t);add(t,x,y)},measureText(t){return {width:t.length*29}},getImageData(){return {data:fakePixels}},drawImage(layer,...args){add("drawImage",...args)}},{get(o,k){return k in o?o[k]:(...v)=>add(k,...v)},set(o,k,v){o[k]=v;add(k,v);return true}});
+ const words=[],positions=[];let digest=2166136261;const add=(...v)=>{for(const ch of v.join('|')){digest^=ch.charCodeAt(0);digest=Math.imul(digest,16777619)}};
+ const ctx=new Proxy({fillText(t,x,y){words.push(t);positions.push({text:t,x,y,align:this.textAlign,size:Number(/([0-9]+)px/.exec(this.font)?.[1])});add(t,x,y)},measureText(t){const size=Number(/([0-9]+)px/.exec(this.font)?.[1])||29;return {width:t.length*size*.86}},getImageData(){return {data:fakePixels}},drawImage(layer,...args){add("drawImage",...args)}},{get(o,k){return k in o?o[k]:(...v)=>add(k,...v)},set(o,k,v){o[k]=v;add(k,v);return true}});
  const canvas={getContext:()=>ctx,ownerDocument:{createElement:()=>({getContext:()=>ctx})}};renderCertificationCard(canvas,data,format);
- return {words,width:canvas.width,height:canvas.height,digest};
+ return {words,positions,width:canvas.width,height:canvas.height,digest};
 }
 test('every theme draws an original 1080x1920 story and 1080x1350 feed card without images or private text',()=>{
  for(let i=0;i<6;i++){
@@ -39,7 +39,7 @@ test('every theme draws an original 1080x1920 story and 1080x1350 feed card with
   const result=draw(data);
   assert.equal(result.width,1080);assert.equal(result.height,1920);
   const feed=draw(data,"feed");assert.equal(feed.width,1080);assert.equal(feed.height,1350);
-  assert.ok(result.words.includes('오늘 묵상 완료!'));assert.ok(!result.words.includes('PRIVATE'));
+  assert.ok(result.words.includes('오늘 묵상')&&result.words.includes('완료!'));assert.ok(!result.words.includes('PRIVATE'));
   assert.ok(!result.words.includes('오늘도 말씀 앞에 머물렀습니다.'));
  }
 });
@@ -87,4 +87,26 @@ test('the export chooser defaults to story and keeps the illustration seed on ra
  assert.match(html,/id="exportFeed"/);
  assert.match(html,/exportFormat='feed';updateExportFormat\(\);selectExportMode\('art',false\)/);
  assert.match(html,/exportFormat='story';updateExportFormat\(\);selectExportMode\('art',false\)/);
+});
+
+test('picture diary uses six matching paper colors and aligns all captions to common margins',()=>{
+ assert.equal(CARD_PALETTES.length,THEMES.length);
+ assert.equal(new Set(CARD_PALETTES.map(p=>p.background)).size,THEMES.length);
+ const data=certificationData({done:true,topic:'하나님이 친히 이루시는 평화',passage:'미가 4:1~5'},'2026-12-21',0,true,1234);
+ for(const [format,l] of Object.entries(CERTIFICATION_FORMATS)){
+  const result=draw(data,format);
+  const [date,brand,head,complete,passage,topic]=result.positions;
+  assert.equal(date.x,l.left);assert.equal(brand.x,l.right);assert.equal(brand.align,'right');
+  assert.equal(date.y,brand.y);assert.equal(head.x,l.left);assert.equal(complete.x,l.left);
+  assert.equal(head.text+' '+complete.text,'오늘 묵상 완료!');
+  assert.ok(head.size>topic.size&&topic.size>passage.size);
+  assert.equal(passage.x,l.left);assert.equal(topic.x,l.left);assert.ok(topic.y>passage.y);
+  assert.ok(complete.y+complete.size/2<(l.height-l.matHeight)/2);
+  assert.ok(passage.y-passage.size/2>(l.height+l.matHeight)/2);
+  const long=draw({...data,topic:'하나님의 약속과 신실하심을 기억하며 말씀을 따라 걸어가는 소망과 믿음의 삶을 묵상하고 하나님을 더욱 신뢰하며 나아감 '.repeat(2),passage:'고린도전서 13:1~13'},format);
+  for(const p of long.positions.slice(4)){
+   assert.equal(p.x,l.left);assert.ok(p.y+p.size/2<=l.maxMetadataY-l.ruleGap+3);
+   assert.ok(p.text.length*p.size*.86<=l.right-l.left+1);
+  }
+ }
 });
