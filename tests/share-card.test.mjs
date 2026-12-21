@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed} from '../share-card.mjs';
+import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed,CERTIFICATION_FORMATS,artworkBounds,artworkPlacement} from '../share-card.mjs';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('completion artwork requires explicit completion and never changes the record',()=>{
  const draft={done:false,freeNote:'나만의 기도',passage:'미가 4:1~5'};
@@ -25,17 +25,20 @@ test('local theme selection reacts to reflection, falls back to scripture and al
  assert.equal(cardTheme({},d),cardTheme({},d));
  assert.equal(new Set(Array.from({length:6},(_,i)=>cardTheme({},d,i))).size,6);
 });
-function draw(data){
+const fakePixels=new Uint8ClampedArray(1280*1280*4);
+for(let y=300;y<800;y++)for(let x=250;x<750;x++)fakePixels[(y*1280+x)*4+3]=255;
+function draw(data,format){
  const words=[];let digest=2166136261;const add=(...v)=>{for(const ch of v.join('|')){digest^=ch.charCodeAt(0);digest=Math.imul(digest,16777619)}};
- const ctx=new Proxy({fillText(t){words.push(t);add(t)},measureText(t){return {width:t.length*29}}},{get(o,k){return k in o?o[k]:(...v)=>add(k,...v)},set(o,k,v){o[k]=v;add(k,v);return true}});
- const canvas={getContext:()=>ctx};renderCertificationCard(canvas,data);
+ const ctx=new Proxy({fillText(t,x,y){words.push(t);add(t,x,y)},measureText(t){return {width:t.length*29}},getImageData(){return {data:fakePixels}},drawImage(layer,...args){add("drawImage",...args)}},{get(o,k){return k in o?o[k]:(...v)=>add(k,...v)},set(o,k,v){o[k]=v;add(k,v);return true}});
+ const canvas={getContext:()=>ctx,ownerDocument:{createElement:()=>({getContext:()=>ctx})}};renderCertificationCard(canvas,data,format);
  return {words,width:canvas.width,height:canvas.height,digest};
 }
-test('every theme draws an original 1080x1350 card without images or private text',()=>{
+test('every theme draws an original 1080x1920 story and 1080x1350 feed card without images or private text',()=>{
  for(let i=0;i<6;i++){
   const data=certificationData({done:true,topic:'말씀 제목',passage:'미가 4:1~5',freeNote:'PRIVATE'},'2026-12-21',i,false,1234);
   const result=draw(data);
-  assert.equal(result.width,1080);assert.equal(result.height,1350);
+  assert.equal(result.width,1080);assert.equal(result.height,1920);
+  const feed=draw(data,"feed");assert.equal(feed.width,1080);assert.equal(feed.height,1350);
   assert.ok(result.words.includes('오늘 묵상 완료!'));assert.ok(!result.words.includes('PRIVATE'));
   assert.ok(!result.words.includes('오늘도 말씀 앞에 머물렀습니다.'));
  }
@@ -62,4 +65,26 @@ test('both guided and free modes open the shared export chooser, and stale previ
  assert.doesNotMatch(html,/exportPastel|exportLine|라인드로잉|export-styles/);
  assert.match(html,/exportAnother'\)\.onclick=\(\)=>selectExportMode\('art',true\)/);
  assert.match(html,/if\(exportSeed===null\)exportSeed=mod\.newIllustrationSeed\(\)/);
+});
+
+test('actual alpha bounds exclude empty margins and preserve the illustration aspect ratio at exact center',()=>{
+ const pixels=new Uint8ClampedArray(8*10*4);
+ for(let y=2;y<=7;y++)for(let x=3;x<=6;x++)pixels[(y*8+x)*4+3]=255;
+ pixels[3]=10;
+ const bounds=artworkBounds(pixels,8,10);
+ assert.deepEqual(bounds,{x:3,y:2,width:4,height:6});
+ for(const layout of Object.values(CERTIFICATION_FORMATS)){
+  const p=artworkPlacement(bounds,layout);
+  assert.equal(p.x+p.width/2,layout.width/2);
+  assert.equal(p.y+p.height/2,layout.height/2);
+  assert.ok(Math.abs(p.width/p.height-4/6)<1e-9);
+  assert.ok(p.width<=layout.artWidth&&p.height<=layout.artHeight);
+ }
+});
+test('the export chooser defaults to story and keeps the illustration seed on ratio changes',()=>{
+ assert.match(html,/exportFormat='story'/);
+ assert.match(html,/id="exportStory"/);
+ assert.match(html,/id="exportFeed"/);
+ assert.match(html,/exportFormat='feed';updateExportFormat\(\);selectExportMode\('art',false\)/);
+ assert.match(html,/exportFormat='story';updateExportFormat\(\);selectExportMode\('art',false\)/);
 });

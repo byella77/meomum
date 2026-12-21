@@ -23,31 +23,82 @@ export function certificationData(record,date,offset=0,showTopic=true,seed=newIl
  return {headline:CARD_HEADLINE,date,passage:publicText(record.passage),topic:showTopic?publicText(record.topic):'',theme:cardTheme(record,date,offset),seed:seed>>>0,style:'pastel'};
 }
 const FONT='"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif';
-function lines(ctx,text,width,size,weight,maxLines){
- ctx.font=weight+' '+size+'px '+FONT;
+const PAPER='#FCFBF7',INK='#31563D',SECONDARY='#647868';
+export const CERTIFICATION_FORMATS=Object.freeze({
+ story:Object.freeze({width:1080,height:1920,brandY:286,dateY:344,headlineY:466,headlineSize:68,artWidth:740,artHeight:700,metadataY:1418,topicSize:37,metadataGap:48,refSize:29}),
+ feed:Object.freeze({width:1080,height:1350,brandY:112,dateY:162,headlineY:250,headlineSize:60,artWidth:680,artHeight:570,metadataY:1044,topicSize:35,metadataGap:46,refSize:27})
+});
+function font(ctx,size,weight){ctx.font=weight+' '+size+'px '+FONT}
+function wrap(ctx,text,width,size,weight){
+ font(ctx,size,weight);
  const out=[];let line='';
- for(const ch of text){if(line&&ctx.measureText(line+ch).width>width){out.push(line);line=''}line+=ch}
- if(line)out.push(line);
- if(out.length>maxLines){out.length=maxLines;let last=out.at(-1);while(last&&ctx.measureText(last+'…').width>width)last=last.slice(0,-1);out[out.length-1]=last+'…'}
- return out;
+ // Keep Korean words together whenever possible. Split only oversized words.
+ for(const word of String(text||'').trim().split(/\s+/).filter(Boolean)){
+  if(ctx.measureText(word).width>width){
+   if(line){out.push(line);line=''}
+   for(const ch of word){if(line&&ctx.measureText(line+ch).width>width){out.push(line);line=''}line+=ch}
+   continue;
+  }
+  const next=line?line+' '+word:word;
+  if(line&&ctx.measureText(next).width>width){out.push(line);line=word}else line=next;
+ }
+ if(line)out.push(line);return out;
+}
+function fitText(ctx,text,width,preferred,minimum,weight,maxLines){
+ for(let size=preferred;size>=minimum;size--){
+  const out=wrap(ctx,text,width,size,weight);
+  if(out.length<=maxLines)return {size,lines:out};
+ }
+ const out=wrap(ctx,text,width,minimum,weight).slice(0,maxLines);
+ if(out.length){let last=out.at(-1);while(last&&ctx.measureText(last+'…').width>width)last=last.slice(0,-1);out[out.length-1]=last+'…'}
+ return {size:minimum,lines:out};
 }
 function center(ctx,value,y,size,weight,color){
- ctx.font=weight+' '+size+'px '+FONT;ctx.textAlign='center';ctx.fillStyle=color;ctx.fillText(value,540,y);
+ font(ctx,size,weight);ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(value,540,y);
 }
-function round(ctx,x,y,w,h,r){ctx.beginPath();if(typeof ctx.roundRect==='function')ctx.roundRect(x,y,w,h,r);else{ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}ctx.clip()}
-export function renderCertificationCard(canvas,data){
+// Scan only alpha, so the optical placement depends on the actual illustration
+// (including its glimmers), not on the arbitrary original scene square.
+export function artworkBounds(rgba,width,height){
+ let left=width,right=-1,top=height,bottom=-1;
+ for(let y=0;y<height;y++){
+  for(let x=0;x<width;x++){
+   if(rgba[(y*width+x)*4+3]>16){if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y}
+  }
+ }
+ return right<left?null:{x:left,y:top,width:right-left+1,height:bottom-top+1};
+}
+export function artworkPlacement(bounds,layout){
+ if(!bounds||bounds.width<=0||bounds.height<=0)throw Error('Empty illustration');
+ const scale=Math.min(layout.artWidth/bounds.width,layout.artHeight/bounds.height);
+ const width=bounds.width*scale,height=bounds.height*scale;
+ return {x:(layout.width-width)/2,y:(layout.height-height)/2,width,height};
+}
+function paintArtwork(canvas,data,ctx,layout){
+ const layer=canvas.ownerDocument?.createElement?.('canvas')??(typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(1280,1280):null);
+ if(!layer)throw Error('Canvas artwork unavailable');
+ layer.width=1280;layer.height=1280;
+ const drawing=layer.getContext('2d',{willReadFrequently:true});
+ drawing.translate(140,140);paintScene(drawing,data);
+ const bounds=artworkBounds(drawing.getImageData(0,0,1280,1280).data,1280,1280);
+ const p=artworkPlacement(bounds,layout);
+ ctx.drawImage(layer,bounds.x,bounds.y,bounds.width,bounds.height,p.x,p.y,p.width,p.height);
+ return p;
+}
+export function renderCertificationCard(canvas,data,format='story'){
  if(!data||!Number.isInteger(data.theme)||data.theme<0||data.theme>=THEMES.length)throw Error('Invalid certification data');
- canvas.width=1080;canvas.height=1350;const ctx=canvas.getContext('2d');
- ctx.fillStyle='#fffefa';ctx.fillRect(0,0,1080,1350);
- center(ctx,'머묾.',84,45,'800','#31563D');
- center(ctx,data.date.replaceAll('-','.'),132,28,'500','#65806a');
- ctx.save();round(ctx,70,165,940,940,27);ctx.translate(70,165);ctx.scale(.94,.94);paintScene(ctx,data);ctx.restore();
- center(ctx,data.headline,1180,57,'800','#31563D');
- const topics=lines(ctx,data.topic,940,32,'600',2);
- const refs=lines(ctx,data.passage,940,28,'500',1);
- let y=1231;
- for(const t of topics){center(ctx,t,y,32,'600','#263D30');y+=39}
- for(const t of refs){center(ctx,t,y+5,28,'500','#52775B');y+=32}
+ const layout=CERTIFICATION_FORMATS[format];if(!layout)throw Error('Invalid certification format');
+ canvas.width=layout.width;canvas.height=layout.height;const ctx=canvas.getContext('2d');
+ ctx.fillStyle=PAPER;ctx.fillRect(0,0,layout.width,layout.height);
+ center(ctx,'머묾.',layout.brandY,40,'800',INK);
+ center(ctx,data.date.replaceAll('-','.'),layout.dateY,28,'500',SECONDARY);
+ center(ctx,data.headline,layout.headlineY,layout.headlineSize,'700',INK);
+ paintArtwork(canvas,data,ctx,layout);
+ const topics=fitText(ctx,data.topic,880,layout.topicSize,28,'700',2);
+ const refs=fitText(ctx,data.passage,880,layout.refSize,24,'500',2);
+ let y=layout.metadataY;
+ for(const t of topics.lines){center(ctx,t,y,topics.size,'700','#263D30');y+=topics.size*1.35}
+ if(topics.lines.length)y+=16;
+ for(const t of refs.lines){center(ctx,t,y,refs.size,'500',SECONDARY);y+=refs.size*1.35}
  return canvas;
 }
 
@@ -65,9 +116,8 @@ const palettes=[
 ];
 function paintScene(ctx,data){
  const rand=rng(data.seed),grain=rng(data.seed^0x9e3779b9),r=(a,b)=>a+(b-a)*rand(),pick=arr=>arr[Math.floor(rand()*arr.length)];
- const C=pick(palettes),paper='#fffefa';
+ const C=pick(palettes),paper=PAPER;
  const angle=r(-.10,.10),dx=r(-32,32),dy=r(-45,30),zoom=r(1.06,1.22);
- ctx.fillStyle=paper;ctx.fillRect(0,0,1000,1000);
  ctx.save();ctx.translate(500+dx,490+dy);ctx.rotate(angle);ctx.scale(zoom,zoom);ctx.translate(-500,-490);
  // Deliberately imperfect curves. Pigment is clipped to a soft, wobbly silhouette.
  function polygon(points,c,texture=1){
@@ -143,7 +193,7 @@ function paintScene(ctx,data){
  }else if(data.theme===2){
   // Faithfulness: a generous bunch of fruit, slowly ripening together.
   const x=500+r(-30,30),y=395+r(-20,30);
-  wax(x,y-66,x+30,y-153,19,C.brown);
+  wax(x,y-14,x+30,y-153,19,C.brown);
   leaf(x+18,y-115,131,50,-.3,C.green);leaf(x+8,y-114,114,43,-2.75,C.dark);
   const colors=[C.violet,'#b1a1cc','#948abd','#c1aed1'];
   for(let row=0;row<4;row++){const count=[3,4,3,1][row];for(let j=0;j<count;j++)oval(x+(j-(count-1)/2)*81+r(-11,11),y+row*82+r(-9,11),r(46,58),r(47,60),pick(colors),r(-.3,.3));}
