@@ -38,12 +38,21 @@ function displayNameFor(account){
 }
 function honorificName(value){return value.endsWith('님')?value:value+'님'}
 let profileFieldAccount=null,profileFieldValue='';
+function renderHeaderAccount(state,honorific=''){
+  const signed=state==='signed',signedBadge=$('headerAccountState'),login=$('headerGuestLogin');
+  signedBadge.hidden=!signed;
+  signedBadge.textContent=signed?honorific+' · 로그인됨':'';
+  login.hidden=signed;login.dataset.state=state;
+  const unavailable=state==='error'||state==='unconfigured';
+  login.textContent=unavailable?'계정 연결 확인':'로그인 / 회원가입';
+  login.setAttribute?.('aria-label',unavailable?'계정 연결 확인':'로그인 또는 회원가입');
+}
+
 function renderAccount(){
   const signed=!!user;
   const indicator=$('accountLoginState');indicator.textContent=signed?'로그인됨':client?'로그인하지 않음':'계정 연결 전';indicator.dataset.state=signed?'signed':'guest';
-  $('headerAccountState').hidden=!signed;
   const name=displayNameFor(user),honorific=signed?honorificName(name):'';
-  $('headerAccountState').textContent=signed?honorific+' · 로그인됨':'';
+  renderHeaderAccount(signed?'signed':client?'guest':'unconfigured',honorific);
   $('personalGreeting').hidden=!signed;$('guestGreeting').hidden=signed;$('greetingName').textContent=honorific;
   const field=$('accountDisplayName');
   if(profileFieldAccount!==user?.id){
@@ -284,5 +293,5 @@ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(accountConfig.url)||!accountConf
     const {data,error}=await client.auth.getSession();if(error)throw error;
     sessionChanged(data.session,'INITIAL_SESSION');
     renderAccount();
-  }catch{const indicator=$('accountLoginState');indicator.textContent='로그인 상태 확인 실패';indicator.dataset.state='error';$('headerAccountState').hidden=true;$('personalGreeting').hidden=true;$('guestGreeting').hidden=false;$('greetingName').textContent='';status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
+  }catch{const indicator=$('accountLoginState');indicator.textContent='로그인 상태 확인 실패';indicator.dataset.state='error';renderHeaderAccount('error');$('personalGreeting').hidden=true;$('guestGreeting').hidden=false;$('greetingName').textContent='';status('계정 연결 오류 · 기기 기록은 그대로 보존됩니다.');authStatus('계정 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.','error');}
 }

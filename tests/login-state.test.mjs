@@ -44,3 +44,35 @@ test('personal greeting uses only authenticated profile metadata and clears on s
  assert.equal($('guestGreeting').hidden,false);
  assert.match(source,/auth\.updateUser\(\{data:\{meomum_display_name:name\}\}\)/);
 });
+
+test('guest sees a prominent direct login or signup entry; authenticated users see their name instead',()=>{
+ const {env,$}=fixture();
+ env.renderAccount();
+ assert.equal($('headerGuestLogin').hidden,false);
+ assert.equal($('headerGuestLogin').dataset.state,'guest');
+ assert.equal($('headerGuestLogin').textContent,'로그인 / 회원가입');
+ assert.equal($('headerAccountState').hidden,true);
+ env.user={id:'test',user_metadata:{meomum_display_name:'가은'},email:'test@example.test'};
+ env.renderAccount();
+ assert.equal($('headerGuestLogin').hidden,true);
+ assert.equal($('headerAccountState').hidden,false);
+ assert.equal($('headerAccountState').textContent,'가은님 · 로그인됨');
+ env.user=null;env.renderAccount();
+ assert.equal($('headerGuestLogin').hidden,false);
+ assert.equal($('headerGuestLogin').textContent,'로그인 / 회원가입');
+ assert.match(html,/<button[^>]*id="headerGuestLogin"[^>]*onclick="show\('settings'\)"[^>]*>로그인 \/ 회원가입<\/button>/);
+ assert.match(html,/#headerGuestLogin\[hidden\]\{display:none!important\}/);
+});
+
+test('account connection failures retain an accessible entry instead of hiding all account status',()=>{
+ const {env,$}=fixture();
+ env.client=null;
+ env.renderAccount();
+ assert.equal($('headerGuestLogin').dataset.state,'unconfigured');
+ assert.equal($('headerGuestLogin').hidden,false);
+ assert.equal($('headerGuestLogin').textContent,'계정 연결 확인');
+ env.renderHeaderAccount('error');
+ assert.equal($('headerGuestLogin').dataset.state,'error');
+ assert.equal($('headerGuestLogin').hidden,false);
+ assert.match(source,/renderHeaderAccount\('error'\)/);
+});
