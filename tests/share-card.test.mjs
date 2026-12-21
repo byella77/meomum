@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cardTheme,certificationData,renderCertificationCard,THEMES,STYLES,newIllustrationSeed} from '../share-card.mjs';
+import {cardTheme,certificationData,renderCertificationCard,THEMES,newIllustrationSeed} from '../share-card.mjs';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('completion artwork requires explicit completion and never changes the record',()=>{
  const draft={done:false,freeNote:'나만의 기도',passage:'미가 4:1~5'};
@@ -32,8 +32,8 @@ function draw(data){
  return {words,width:canvas.width,height:canvas.height,digest};
 }
 test('every theme draws an original 1080x1350 card without images or private text',()=>{
- for(let i=0;i<6;i++)for(const style of STYLES){
-  const data=certificationData({done:true,topic:'말씀 제목',passage:'미가 4:1~5',freeNote:'PRIVATE'},'2026-12-21',i,false,1234,style);
+ for(let i=0;i<6;i++){
+  const data=certificationData({done:true,topic:'말씀 제목',passage:'미가 4:1~5',freeNote:'PRIVATE'},'2026-12-21',i,false,1234);
   const result=draw(data);
   assert.equal(result.width,1080);assert.equal(result.height,1350);
   assert.ok(result.words.includes('오늘 묵상 완료!'));assert.ok(!result.words.includes('PRIVATE'));
@@ -42,13 +42,13 @@ test('every theme draws an original 1080x1350 card without images or private tex
 });
 test('different seeds really draw different compositions, not a reused illustration; same seed preserves a preview',()=>{
  const r={done:true,topic:'평화',passage:'미가 4:1~5'};
- const one=certificationData(r,'2026-12-21',0,true,123,'pastel');
- const two=certificationData(r,'2026-12-21',0,true,124,'pastel');
- const line=certificationData(r,'2026-12-21',0,true,123,'line');
+ const one=certificationData(r,'2026-12-21',0,true,123);
+ const two=certificationData(r,'2026-12-21',0,true,124);
+ const removedStyle=certificationData(r,'2026-12-21',0,true,123,'line');
  assert.equal(one.theme,two.theme);
  assert.equal(draw(one).digest,draw(one).digest);
  assert.notEqual(draw(one).digest,draw(two).digest);
- assert.notEqual(draw(one).digest,draw(line).digest);
+ assert.equal(removedStyle.style,'pastel');assert.equal(draw(one).digest,draw(removedStyle).digest);
  assert.ok(Number.isInteger(newIllustrationSeed()));
 });
 test('both guided and free modes open the shared export chooser, and stale previews are invalidated',()=>{
@@ -59,8 +59,7 @@ test('both guided and free modes open the shared export chooser, and stale previ
  assert.match(html,/if\(!currentExport\(generation\)\)return;if\(!blob\)/);
  assert.match(html,/if\(r.mode==='free'\)blocks=\[/);
  assert.doesNotMatch(html,/share-scenes\.webp|loadExportAtlas/);
- assert.match(html,/id="exportPastel"[^>]*>오일파스텔/);
- assert.match(html,/id="exportLine"[^>]*>라인드로잉/);
+ assert.doesNotMatch(html,/exportPastel|exportLine|라인드로잉|export-styles/);
  assert.match(html,/exportAnother'\)\.onclick=\(\)=>selectExportMode\('art',true\)/);
  assert.match(html,/if\(exportSeed===null\)exportSeed=mod\.newIllustrationSeed\(\)/);
 });

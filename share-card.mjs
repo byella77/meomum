@@ -17,10 +17,10 @@ export function cardTheme(record,date,offset=0){
  const ranked=themes.map((t,i)=>({i,score:score(personal,t.words)*7+score(publicText,t.words),tie:hash(date+'|'+t.id)})).sort((a,b)=>b.score-a.score||a.tie-b.tie);
  return ranked[((offset%ranked.length)+ranked.length)%ranked.length].i;
 }
-export function certificationData(record,date,offset=0,showTopic=true,seed=newIllustrationSeed(),style='pastel'){
+export function certificationData(record,date,offset=0,showTopic=true,seed=newIllustrationSeed()){
  if(record?.done!==true||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
  const publicText=v=>typeof v==='string'?v.trim().replace(/\s+/g,' ').slice(0,180):'';
- return {headline:CARD_HEADLINE,date,passage:publicText(record.passage),topic:showTopic?publicText(record.topic):'',theme:cardTheme(record,date,offset),seed:seed>>>0,style:STYLES.includes(style)?style:'pastel'};
+ return {headline:CARD_HEADLINE,date,passage:publicText(record.passage),topic:showTopic?publicText(record.topic):'',theme:cardTheme(record,date,offset),seed:seed>>>0,style:'pastel'};
 }
 const FONT='"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif';
 function lines(ctx,text,width,size,weight,maxLines){
@@ -38,7 +38,7 @@ function round(ctx,x,y,w,h,r){ctx.beginPath();if(typeof ctx.roundRect==='functio
 export function renderCertificationCard(canvas,data){
  if(!data||!Number.isInteger(data.theme)||data.theme<0||data.theme>=THEMES.length)throw Error('Invalid certification data');
  canvas.width=1080;canvas.height=1350;const ctx=canvas.getContext('2d');
- ctx.fillStyle='#F8F9F5';ctx.fillRect(0,0,1080,1350);
+ ctx.fillStyle='#fffefa';ctx.fillRect(0,0,1080,1350);
  center(ctx,'머묾.',84,45,'800','#31563D');
  center(ctx,data.date.replaceAll('-','.'),132,28,'500','#65806a');
  ctx.save();round(ctx,70,165,940,940,27);ctx.translate(70,165);ctx.scale(.94,.94);paintScene(ctx,data);ctx.restore();
@@ -51,139 +51,134 @@ export function renderCertificationCard(canvas,data){
  return canvas;
 }
 
-// Every composition is drawn locally from a fresh seed. No image file, API, or private text is used by the renderer.
-export const STYLES=Object.freeze(['pastel','line']);
+// Original wax-crayon doodles: private, procedural, and drawn from a new local seed.
 export function newIllustrationSeed(){
-  const words=new Uint32Array(1);
-  if(globalThis.crypto?.getRandomValues)return globalThis.crypto.getRandomValues(words)[0];
-  return Math.floor(Math.random()*4294967296)>>>0;
+ const words=new Uint32Array(1);
+ if(globalThis.crypto?.getRandomValues)return globalThis.crypto.getRandomValues(words)[0];
+ return Math.floor(Math.random()*4294967296)>>>0;
 }
 function rng(seed){let n=seed>>>0;return ()=>{n=(n+0x6D2B79F5)>>>0;let t=n;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296}}
-const PALETTES=[
-  ['#f2e8cb','#e7c879','#a8b497','#758b76','#456951','#d8bc8c','#a9b9ad','#c98669'],
-  ['#eae5d3','#e8b983','#b7b497','#8b9a75','#4e7057','#c9ad7e','#a9b9b9','#c17c66'],
-  ['#f3e9d5','#e1bb78','#c1c6a2','#94a888','#587560','#d5b49a','#a8bfc0','#d58f7c'],
-  ['#e9e8d5','#f0cf93','#abb8a2','#7b9a86','#456b5b','#d9c3a4','#a4b9bd','#b77c62']
+const palettes=[
+ {green:'#91a976',dark:'#66865e',pink:'#e398a4',red:'#ce7470',violet:'#a49bc6',blue:'#8ba9c6',yellow:'#edcc70',orange:'#df9e68',brown:'#a58a76'},
+ {green:'#a1b28a',dark:'#78936f',pink:'#dba0ad',red:'#c97072',violet:'#a29bc6',blue:'#91b6cc',yellow:'#ecc96f',orange:'#e5a471',brown:'#ad927d'},
+ {green:'#a2b98b',dark:'#72916b',pink:'#eda6ad',red:'#d78179',violet:'#a89dc9',blue:'#9ab6cf',yellow:'#edd281',orange:'#e5ac79',brown:'#b09884'}
 ];
 function paintScene(ctx,data){
- const random=rng(data.seed),texture=rng(data.seed^0x83a2f19b),range=(a,b)=>a+(b-a)*random(),pick=a=>a[Math.floor(random()*a.length)];
- const [paper,sun,far,mid,deep,path,water,accent]=pick(PALETTES);
- const line=data.style==='line',ink='#526e5b',light='#f6f1e6';
- const color=c=>line?ink:c;
- function stroke(c,w=3){ctx.strokeStyle=color(c);ctx.lineWidth=line?Math.max(3,w*.68):w;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke()}
- function fill(c){ctx.fillStyle=c;ctx.fill()}
- function pigment(x,y,w,h,count=400){
-  if(line)return;ctx.save();ctx.clip();ctx.globalAlpha=.14;ctx.lineCap='round';
+ const rand=rng(data.seed),grain=rng(data.seed^0x9e3779b9),r=(a,b)=>a+(b-a)*rand(),pick=arr=>arr[Math.floor(rand()*arr.length)];
+ const C=pick(palettes),paper='#fffefa';
+ const angle=r(-.10,.10),dx=r(-32,32),dy=r(-45,30),zoom=r(1.06,1.22);
+ ctx.fillStyle=paper;ctx.fillRect(0,0,1000,1000);
+ ctx.save();ctx.translate(500+dx,490+dy);ctx.rotate(angle);ctx.scale(zoom,zoom);ctx.translate(-500,-490);
+ // Deliberately imperfect curves. Pigment is clipped to a soft, wobbly silhouette.
+ function polygon(points,c,texture=1){
+  ctx.beginPath();ctx.moveTo(...points[0]);
+  for(let i=1;i<=points.length;i++){const p=points[i%points.length],n=points[(i+1)%points.length];ctx.quadraticCurveTo(p[0],p[1],(p[0]+n[0])*.5,(p[1]+n[1])*.5)}
+  ctx.closePath();ctx.fillStyle=c;ctx.fill();
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const p of points){minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1]);}
+  const w=maxX-minX,h=maxY-minY,count=Math.min(4600,Math.max(45,Math.floor(w*h*.022*texture)));
+  ctx.save();ctx.clip();
+  // White flecks disrupt the paint like paper tooth, rather than a digital gradient.
   for(let i=0;i<count;i++){
-   const xx=x+texture()*w,yy=y+texture()*h,len=2+texture()*17,a=-.5+texture()*.8;
-   ctx.lineWidth=1+texture()*2.8;ctx.strokeStyle=texture()<.58?'#f8f1d9':'#43574b';
-   ctx.beginPath();ctx.moveTo(xx,yy);ctx.lineTo(xx+Math.cos(a)*len,yy+Math.sin(a)*len);ctx.stroke();
+   const x=minX+grain()*w,y=minY+grain()*h,s=.6+grain()*3.2;
+   ctx.globalAlpha=.08+grain()*.42;ctx.fillStyle=grain()<.78?paper:'#766c64';ctx.fillRect(x,y,s*(.6+grain()*1.55),s);
+  }
+  for(let i=0;i<Math.min(350,count/8);i++){
+   const x=minX+grain()*w,y=minY+grain()*h,len=2+grain()*9;
+   ctx.strokeStyle=grain()<.85?paper:'#806e61';ctx.globalAlpha=.13+grain()*.21;ctx.lineWidth=.8+grain()*2.1;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+len,y-len*.43);ctx.stroke();
   }
   ctx.restore();
  }
- function outline(c,w=3){if(line)stroke(c,w);else fill(c)}
- function ellipse(x,y,rx,ry,c,rotation=0,solid=false){ctx.beginPath();ctx.ellipse(x,y,rx,ry,rotation,0,Math.PI*2);if(line&&!solid)stroke(c,3);else{fill(line?ink:c);if(rx>40&&ry>40)pigment(x-rx,y-ry,rx*2,ry*2,Math.floor(rx*ry*.08))}}
- function bezier(x,y,a,b,c,d,e,f,col,w){ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(a,b,c,d,e,f);stroke(col,w)}
- function dot(x,y,r,c){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);fill(c)}
- function leaf(x,y,len,width,angle,c){
-   ctx.save();ctx.translate(x,y);ctx.rotate(angle);
-   ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(len*.26,-width,len*.77,-width*.8,len,0);ctx.bezierCurveTo(len*.68,width*.76,len*.24,width*.82,0,0);ctx.closePath();
-   outline(c,3);if(line){ctx.beginPath();ctx.moveTo(3,0);ctx.lineTo(len*.82,0);stroke(c,1.6)}
-   ctx.restore();
+ function oval(x,y,rx,ry,c,tilt=0,wobble=.08){
+  const points=[],n=32;
+  for(let i=0;i<n;i++){const a=i*2*Math.PI/n,j=1+r(-wobble,wobble),px=Math.cos(a)*rx*j,py=Math.sin(a)*ry*j;points.push([x+px*Math.cos(tilt)-py*Math.sin(tilt),y+px*Math.sin(tilt)+py*Math.cos(tilt)])}
+  polygon(points,c);
  }
- function branch(x,y,height,lean,leaves=5,thick=6){
-  const bx=x+lean*.4,by=y-height*.5,ex=x+lean,ey=y-height;
-  bezier(x,y,x-lean*.28,y-height*.25,bx,by,ex,ey,deep,thick);
-  for(let i=0;i<leaves;i++){
-   const t=(i+1)/(leaves+1),lx=x+lean*t*t,ly=y-height*t;
-   const size=height*range(.20,.32);
-   leaf(lx,ly,size,size*.29,-Math.PI*.85+range(-.22,.20),pick([deep,mid,far]));
-   leaf(lx+2,ly-3,size*.90,size*.26,-Math.PI*.19+range(-.22,.20),pick([deep,mid,far]));
+ function leaf(x,y,len,width,a,c){
+  const pts=[],n=16;
+  for(let side of [-1,1]){for(let j=0;j<=n;j++){const t=side===-1?j/n:1-j/n,xx=t*len,yy=side*Math.sin(t*Math.PI)*width*(.84+r(0,.28));pts.push([x+xx*Math.cos(a)-yy*Math.sin(a),y+xx*Math.sin(a)+yy*Math.cos(a)])}}
+  polygon(pts,c);
+ }
+ function wax(x,y,x2,y2,width,c){
+  const vx=x2-x,vy=y2-y,len=Math.hypot(vx,vy)||1,nx=-vy/len,ny=vx/len,points=[];
+  for(let side of [-1,1])for(let j=0;j<=10;j++){const t=side===-1?j/10:1-j/10,off=side*width*.5*r(.75,1.13);points.push([x+vx*t+nx*off,y+vy*t+ny*off])}
+  polygon(points,c,.85);
+ }
+ function sparkle(x,y,s,c){
+  const pts=[];
+  for(let i=0;i<8;i++){const a=-Math.PI/2+i*Math.PI/4,k=i%2===0?s:s*.23;pts.push([x+Math.cos(a)*k*r(.86,1.13),y+Math.sin(a)*k*r(.86,1.13)])}
+  polygon(pts,c);
+ }
+ function blossom(x,y,s,c,center){
+  const petals=5+Math.floor(r(0,2)),a0=r(0,Math.PI*2);
+  for(let i=0;i<petals;i++){const a=a0+i*Math.PI*2/petals;oval(x+Math.cos(a)*s*.64,y+Math.sin(a)*s*.64,s*.56,s*.43,c,a)}
+  oval(x,y,s*.32,s*.30,center,r(-.4,.4));
+ }
+ function stemSegment(x0,y0,x1,y1,width,c){wax(x0,y0,x1,y1,width,c)}
+ function sprig(x,y,len,tilt,leafColor){
+  const ex=x+Math.sin(tilt)*len,ey=y-Math.cos(tilt)*len;
+  // A gentle irregular branch made of overlapping wax strokes.
+  let tx=x,ty=y;for(let i=1;i<=7;i++){const t=i/7,xx=x+(ex-x)*t+Math.sin(t*Math.PI)*r(6,17),yy=y+(ey-y)*t;stemSegment(tx,ty,xx,yy,10*(1-t*.6),C.brown);tx=xx;ty=yy}
+  const n=4+Math.floor(r(0,3));
+  for(let i=1;i<=n;i++){const t=i/(n+1),xx=x+(ex-x)*t,yy=y+(ey-y)*t,ls=len*r(.20,.27);
+   leaf(xx,yy,ls,ls*r(.20,.28),tilt-2.03+r(-.18,.16),i%2?leafColor:C.dark);
+   leaf(xx+3,yy-8,ls*r(.8,1.04),ls*.23,tilt-.93+r(-.15,.14),i%2?C.dark:leafColor);
   }
-  leaf(ex-2,ey+4,height*.25,height*.082,-1.6+lean/height,deep);
- }
- function grass(x,y,h,c=deep){
-  bezier(x,y,x-7,y-h*.39,x-12,y-h*.76,x-20,y-h,c,range(1.8,3.7));
-  bezier(x,y,x+4,y-h*.4,x+13,y-h*.8,x+24,y-h*.93,c,range(1.8,3.7));
- }
- function flower(x,y,h,c){
-  const bend=range(-32,32),ex=x+bend,ey=y-h;
-  bezier(x,y,x-bend*.2,y-h*.5,ex+7,ey+25,ex,ey,deep,3.7);
-  leaf(x+bend*.3,y-h*.45,h*.36,h*.10,bend>0?-2.8:-.45,mid);
-  const petals=5+Math.floor(random()*3),radius=range(10,17);
-  for(let i=0;i<petals;i++){let a=2*Math.PI*i/petals;ellipse(ex+Math.cos(a)*radius,ey+Math.sin(a)*radius,radius*.80,radius*.48,c,a)}
-  dot(ex,ey,radius*.38,line?ink:sun);
- }
- function bird(x,y,s){ctx.beginPath();ctx.moveTo(x-s,y+s*.15);ctx.quadraticCurveTo(x-s*.5,y-s*.36,x,y+s*.12);ctx.quadraticCurveTo(x+s*.5,y-s*.36,x+s,y+s*.15);stroke(deep,3.5)}
- function hill(y,amp,c,offset){
-  const pts=[];for(let x=-150;x<=1150;x+=125){pts.push([x,y+Math.sin(x*.007+offset)*amp*.60+range(-amp*.35,amp*.35)])}
-  ctx.beginPath();ctx.moveTo(...pts[0]);
-  for(let i=1;i<pts.length-1;i++){const [x1,y1]=pts[i],[x2,y2]=pts[i+1];ctx.quadraticCurveTo(x1,y1,(x1+x2)/2,(y1+y2)/2)}
-  ctx.lineTo(...pts.at(-1));ctx.lineTo(1150,1040);ctx.lineTo(-150,1040);ctx.closePath();if(line){fill(light);stroke(c,3.2)}else{fill(c);pigment(0,y-amp*1.5,1000,1000-y+amp*1.5,2800)}
- }
- function ribbon(kind,xy){
-  const [x,y]=xy,dx=range(-220,220),end=range(220,780);
-  ctx.beginPath();ctx.moveTo(x-9,y);ctx.bezierCurveTo(x+dx,y+120,end-130,780,end-160,1030);
-  ctx.lineTo(end+220,1030);ctx.bezierCurveTo(end+60,820,x+dx+100,y+100,x+10,y);ctx.closePath();
-  if(line){fill(light);stroke(kind==='water'?water:path,3);return}fill(kind==='water'?water:path)
- }
- function tree(x,y,scale,olive=false){
-  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
-  // Hand-shaped trunk and three open branches.
-  const trunk=line?ink:'#806d53';
-  bezier(0,0,-16,-80,28,-158,2,-246,trunk,22);
-  bezier(6,-135,-28,-191,-60,-219,-99,-254,trunk,10);
-  bezier(4,-151,50,-198,80,-221,115,-265,trunk,11);
-  const crown=[[-112,-252,63],[-57,-301,73],[15,-320,82],[85,-298,70],[129,-254,62],[-13,-237,81]];
-  for(const [cx,cy,r] of crown){
-   const k=range(.83,1.12),rx=r*k,ry=r*range(.72,.94);
-   if(olive||line){for(let j=0;j<(olive?8:5);j++){const a=range(0,Math.PI*2),px=cx+Math.cos(a)*rx*range(.15,.72),py=cy+Math.sin(a)*ry*range(.15,.70);leaf(px,py,range(24,50),range(7,14),a,pick([deep,mid,far]));}}
-   else {ellipse(cx,cy,rx,ry,pick([deep,mid,far]),range(-.18,.18));for(let j=0;j<4;j++)leaf(cx+range(-rx*.65,rx*.5),cy+range(-ry*.5,ry*.5),range(20,39),range(4,9),range(-3,0),pick([deep,mid,far]));}
-  }
-  if(!olive){for(let i=0;i<5;i++)ellipse(range(-95,95),range(-270,-215),6,9,accent,range(-.4,.4))}
-  ctx.restore();
- }
- ctx.fillStyle=line?light:paper;ctx.fillRect(0,0,1000,1000);
- const sx=range(200,800),sy=range(126,260),sr=range(55,100);
- if(data.theme!==3){ellipse(sx,sy,sr,sr,sun);if(data.theme===4){for(let i=0;i<11;i++){const a=Math.PI*2*i/11;ctx.beginPath();ctx.moveTo(sx+Math.cos(a)*(sr+15),sy+Math.sin(a)*(sr+15));ctx.lineTo(sx+Math.cos(a)*(sr+30+range(9,40)),sy+Math.sin(a)*(sr+30+range(9,40)));stroke(sun,3.8)}}}
- if(data.theme!==3){
-  for(let i=0;i<Math.floor(range(1,4));i++){const bx=range(100,900),by=range(100,280);bird(bx,by,range(12,24))}
-  const offset=range(0,Math.PI*2);hill(range(390,470),range(100,160),far,offset);hill(range(524,620),range(55,110),mid,offset+2);hill(range(710,790),range(70,100),deep,offset+4);
+  leaf(ex,ey,len*.26,len*.06,tilt-Math.PI/2,leafColor);
  }
  if(data.theme===0){
-  const x=random()<.5?range(170,330):range(670,830);tree(x,range(790,850),range(1.15,1.4));
-  for(let i=0;i<18;i++){const y=range(740,980);grass(range(50,950),y,range(17,40),line?ink:far)}
-  for(let i=0;i<10;i++){const fx=range(40,960);flower(fx,range(860,1020),range(25,70),accent)}
+  // Peace: a small pair of olive twigs, with a butter-yellow glimmer.
+  const lean=r(.30,.58);sprig(480,715,r(360,430),-lean,C.green);sprig(530,715,r(360,435),lean,C.green);
+  for(let i=0;i<3;i++){const side=i%2===0?-1:1;oval(500+side*r(78,160),r(430,620),r(15,25),r(24,32),C.violet,r(-.35,.35));}
+  sparkle(500,r(238,303),r(30,46),C.yellow);sparkle(r(670,740),r(320,395),r(15,24),C.yellow);
  }else if(data.theme===1){
-  ribbon('path',[range(400,610),range(475,580)]);
-  for(const side of [170,820])for(let i=0;i<5;i++)branch(side+range(-80,80),range(845,1060),range(65,160),range(-40,40),3,3.7);
+  // Guidance: a little candle: warm flame, waxy body and glimmers.
+  const x=500+r(-30,30),y=570+r(-25,15);
+  polygon([[x-86,y-99],[x-59,y-116],[x+26,y-117],[x+83,y-109],[x+92,y-72],[x+89,y+154],[x+57,y+176],[x-52,y+176],[x-87,y+154],[x-90,y+3]],C.blue);
+  oval(x,y-104,88,21,'#b0c7d5');wax(x,y-107,x-2,y-151,13,C.brown);
+  polygon([[x-5,y-272],[x+18,y-228],[x+44,y-194],[x+41,y-167],[x+20,y-145],[x-18,y-141],[x-45,y-161],[x-48,y-194],[x-25,y-232]],C.yellow);
+  oval(x,y-174,20,35,C.orange,-.12);
+  oval(x-40,y-63,12,28,'#c5d7df',-.1);oval(x-41,y-12,8,13,'#c5d7df',.1);
+  sparkle(x-166,y-203,37,C.yellow);sparkle(x+139,y-250,30,C.yellow);sparkle(x+155,y-88,17,C.pink);
  }else if(data.theme===2){
-  ribbon('water',[range(480,630),range(490,590)]);tree(random()<.5?range(190,300):range(690,800),range(775,860),range(1.2,1.45),true);
-  for(let i=0;i<12;i++)grass(range(50,950),range(850,1020),range(20,50),far)
+  // Faithfulness: a generous bunch of fruit, slowly ripening together.
+  const x=500+r(-30,30),y=395+r(-20,30);
+  wax(x,y-66,x+30,y-153,19,C.brown);
+  leaf(x+18,y-115,131,50,-.3,C.green);leaf(x+8,y-114,114,43,-2.75,C.dark);
+  const colors=[C.violet,'#b1a1cc','#948abd','#c1aed1'];
+  for(let row=0;row<4;row++){const count=[3,4,3,1][row];for(let j=0;j<count;j++)oval(x+(j-(count-1)/2)*81+r(-11,11),y+row*82+r(-9,11),r(46,58),r(47,60),pick(colors),r(-.3,.3));}
+  sparkle(x+211,y-13,29,C.yellow);sparkle(x-210,y+106,21,C.yellow)
  }else if(data.theme===3){
-  // Close-up renewal: a new plant, varied leaf shape, lean, and nearby seedlings.
-  ellipse(range(360,640),338,220,220,sun);
-  hill(785,85,mid,range(0,5));hill(900,55,deep,range(0,5));
-  const x=range(410,590),y=range(820,880),hh=range(390,520),lean=range(-140,140);
-  if(!line){ctx.globalAlpha=.22;ellipse(x,y+10,120,22,path);ctx.globalAlpha=1}
-  branch(x,y,hh,lean,5,13);
-  for(const bx of [range(160,260),range(740,840)])branch(bx,range(880,940),range(90,160),range(-40,40),3,5);
-  for(let i=0;i<17;i++)grass(range(10,990),range(910,1040),range(18,50),far);
+  // Renewal: a new sprout in a soft terracotta pot.
+  const x=500+r(-30,30),y=660+r(-12,15);
+  polygon([[x-151,y-6],[x+150,y-3],[x+115,y+151],[x-110,y+153]],C.orange);
+  oval(x,y-10,159,42,C.red,-.025);oval(x,y-13,135,27,C.brown,-.025);
+  const topX=x+r(-36,36),topY=y-r(286,328);
+  wax(x,y-12,topX,topY,19,C.dark);
+  leaf(topX,topY+83,r(151,199),r(56,65),-2.55,C.green);leaf(topX,topY+49,r(145,181),r(47,59),-.57,C.dark);
+  leaf(topX,topY+6,r(100,144),r(37,51),-1.60,C.green);
+  sparkle(x+212,y-291,35,C.yellow);sparkle(x-205,y-184,24,C.yellow)
  }else if(data.theme===4){
-  for(let i=0;i<4;i++){const x=range(80,920),y=range(180,365),w=range(50,130);bezier(x-w,y,x-w*.4,y-28,x+w*.4,y+12,x+w,y,line?ink:light,range(5,9))}
-  for(let i=0;i<12;i++)branch(range(10,990),range(900,1040),range(40,105),range(-30,30),3,3.3);
+  // Hope: a small crayon sunrise, one drifting cloud, and two glimmers.
+  const x=500+r(-36,36),y=470+r(-30,20),rr=r(133,166);
+  oval(x,y,rr,rr*.97,C.yellow);
+  for(let i=0;i<9;i++){const a=i*Math.PI*2/9+r(-.07,.07),d1=rr+34,d2=d1+r(42,68);wax(x+Math.cos(a)*d1,y+Math.sin(a)*d1,x+Math.cos(a)*d2,y+Math.sin(a)*d2,r(21,29),C.yellow)}
+  const cloudX=x+r(85,140),cloudY=y+r(104,145);
+  oval(cloudX-74,cloudY,67,40,C.blue);oval(cloudX-12,cloudY-31,72,74,C.blue);oval(cloudX+57,cloudY-8,69,52,C.blue);oval(cloudX,cloudY+22,143,39,C.blue);
+  sparkle(x-209,y+159,28,C.pink);sparkle(x+207,y-150,25,C.pink)
  }else{
-  ribbon('water',[range(430,580),range(510,600)]);
-  for(const side of [180,800])for(let i=0;i<11;i++){
-   const fx=side+range(-160,160),fy=range(840,1050),h=range(85,235);
-   if(i%3===0)branch(fx,fy,h,range(-55,55),4,4);else flower(fx,fy,h,pick([accent,sun,light]));
+  // Grace: three little wildflowers pulled together with a ribbon.
+  const x=500+r(-30,30),y=716+r(-17,13);
+  const flowers=[[-136,-238,C.pink],[-12,-328,C.yellow],[136,-230,C.violet]];
+  for(const [ox,oy,col] of flowers){
+   const ex=x+ox+r(-18,18),ey=y+oy+r(-22,22);wax(x,y-9,ex,ey,13,C.dark);
+   leaf(x+(ex-x)*.52,y+(ey-y)*.52,87,31,-2.6,C.green);
+   leaf(x+(ex-x)*.70,y+(ey-y)*.70,96,30,-.58,C.green);
+   blossom(ex,ey,r(45,60),col,col===C.yellow?C.orange:C.yellow);
   }
- }
- // Soft pastel pigment and paper flecks: deterministic from the same seed, never a photo overlay.
- ctx.save();ctx.globalAlpha=line?.055:.13;
- for(let i=0;i<(line?1900:6200);i++){
-  const x=range(0,1000),y=range(0,1000),c=line?(random()<.5?ink:'#c9bfa9'):(random()<.55?light:'#385345');
-  ctx.fillStyle=c;ctx.fillRect(x,y,range(.65,2.9),range(.65,2.3));
+  oval(x-30,y-48,45,24,C.red,-.6);oval(x+26,y-47,45,24,C.red,.55);oval(x,y-46,22,24,C.red);
+  wax(x-4,y-42,x-49,y+24,15,C.red);wax(x+6,y-42,x+49,y+14,15,C.red);
+  sparkle(x-235,y-230,22,C.yellow);sparkle(x+222,y-298,27,C.yellow)
  }
  ctx.restore();
 }
