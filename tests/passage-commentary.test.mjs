@@ -38,6 +38,8 @@ test('loading placeholders disappear on success and failure and never conceal a 
   const state=vm.runInNewContext(core+'\nscriptureLoadingState',{normalizedPassage:s=>String(s||'').replace(/\s/g,'')});
   const empty={passage:'미가 4:1~5'};
   assert.equal(state('metadata',{}).homeSkeleton,true);
+  assert.equal(state('ready',empty).homeSkeleton,false);
+  assert.match(html,/\.skeleton\[hidden\]\s*\{\s*display:none!important\s*\}/);
   assert.equal(state('bible',empty).readerSkeleton,true);
   assert.equal(state('ready',empty).readerSkeleton,false);
   assert.equal(state('bible',{...empty,bible:'text',bibleRef:'미가4:1~5'}).readerSkeleton,false);
