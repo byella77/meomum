@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "머묾 · 말씀 묵상",
+  "short_name": "머묾",
+  "description": "말씀 앞에 머물고, 말씀으로 살아가는 하루.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F8F9F5",
+  "theme_color": "#31563D",
+  "icons": [
+    {
+      "src": "./assets/meomum-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/meomum-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
